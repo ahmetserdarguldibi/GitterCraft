@@ -9,61 +9,108 @@ concurrency: gittercraft-upstream-review
 
 jobs:
   monitor:
-    if: github.repository == 'aserdargl/GitterCraft' && github.ref == 'refs/heads/main'
+    if: github.repository == 'ahmetserdarguldibi/GitterCraft' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
+      contents: read
     outputs:
-      pr: ${{ steps.poll.outputs.pr }}
-      sha: ${{ steps.poll.outputs.sha }}
+      base: ${{ steps.poll.outputs.base }}
+      tip: ${{ steps.poll.outputs.tip }}
+      common: ${{ steps.poll.outputs.common }}
+      ahead: ${{ steps.poll.outputs.ahead }}
+      stable: ${{ steps.poll.outputs.stable }}
     steps:
       - id: poll
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/contents/.github/gittercraft/monitor.py?ref=$GITHUB_SHA" \
-            -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/monitor.py"
-          python3 "$RUNNER_TEMP/monitor.py"
+          set -euo pipefail
+          source_repo=repos/tangency-labs/solidcraft
+          target="repos/$GITHUB_REPOSITORY"
+          base=$(gh api "$target/git/ref/heads/development" --jq .object.sha)
+          tip=$(gh api "$source_repo/git/ref/heads/main" --jq .object.sha)
+          stable=$(gh api "$source_repo/releases/latest" --jq .tag_name)
+          diff=$(gh api "$target/compare/$base...$tip?per_page=1")
+          common=$(jq -er .merge_base_commit.sha <<<"$diff")
+          ahead=$(jq -er .ahead_by <<<"$diff")
+          for sha in "$base" "$tip" "$common"; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          done
+          [[ "$stable" =~ ^[a-zA-Z0-9._+-]+$ && "$ahead" =~ ^[0-9]+$ ]] || exit 1
+          printf 'base=%s\ntip=%s\ncommon=%s\nahead=%s\nstable=%s\n' \
+            "$base" "$tip" "$common" "$ahead" "$stable" >> "$GITHUB_OUTPUT"
 
   smoke:
     needs: monitor
-    if: needs.monitor.outputs.pr || github.event_name == 'workflow_dispatch'
+    if: needs.monitor.outputs.ahead != '0'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
+    timeout-minutes: 120
+    # Public snapshots only. Candidate code gets no credentials, caches or write access.
+    permissions: {}
+    env:
+      BASE: ${{ needs.monitor.outputs.base }}
+      TIP: ${{ needs.monitor.outputs.tip }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      COMMON: ${{ needs.monitor.outputs.common }}
     steps:
-      - name: Test the proposed merge or current development baseline
-        env:
-          PR: ${{ needs.monitor.outputs.pr }}
-          EXPECTED: ${{ needs.monitor.outputs.sha }}
+      - name: Check the exact proposed tree in a disposable checkout
+        shell: bash
         run: |
+          set -euo pipefail
           git init -q
-          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
-          ref=refs/heads/development
-          if [[ -n "$PR" ]]; then ref="refs/pull/$PR/merge"; fi
-          git fetch --no-tags --depth=1 origin "$ref"
-          git checkout --detach FETCH_HEAD
-          if [[ -n "$PR" ]]; then
-            test "$(git log -1 --pretty=raw | awk '/^parent / {print $2}' | tail -1)" = "$EXPECTED"
+          git fetch --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$BASE" "$COMMON"
+          git fetch --no-tags --depth=1 https://github.com/tangency-labs/solidcraft.git "$TIP"
+          if ! tree=$(git merge-tree --write-tree --name-only --merge-base="$COMMON" "$BASE" "$TIP"); then
+            printf '%s\n' "$tree"
+            exit 1
           fi
+          git read-tree -u --reset "$tree"
           cargo test --locked -p solidcraft-display-units -p solidcraft-color
+          cargo test --locked -p solidcraft-ui-egui --lib update::
 
   report:
     needs: [monitor, smoke]
-    if: always() && needs.monitor.outputs.pr && needs.smoke.result != 'skipped'
+    if: always() && needs.monitor.result != 'skipped' && !cancelled()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       issues: write
     steps:
-      - env:
+      - name: Keep one review issue, without changing any branch
+        env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ needs.monitor.outputs.pr }}
+          BASE: ${{ needs.monitor.outputs.base }}
+          TIP: ${{ needs.monitor.outputs.tip }}
+          AHEAD: ${{ needs.monitor.outputs.ahead }}
+          STABLE: ${{ needs.monitor.outputs.stable }}
           RESULT: ${{ needs.smoke.result }}
-          SHA: ${{ needs.monitor.outputs.sha }}
+          MONITOR: ${{ needs.monitor.result }}
+        shell: bash
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            -f body="Smoke tests for $SHA **$RESULT**. [Logs]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          set -euo pipefail
+          title='GitterCraft manual review of SolidCraft updates'
+          api="repos/$GITHUB_REPOSITORY/issues"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ "$MONITOR" == success ]]; then
+            body="Stable release [$STABLE](https://github.com/tangency-labs/solidcraft/releases/tag/$STABLE)."
+            body+=" [Review $AHEAD upstream commits]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$TIP)."
+            body+=" Tests on the proposed development tree **$RESULT**."
+          else
+            body='Metadata check failed. No candidate was tested.'
+          fi
+          printf '%s\n' "$body" >> "$GITHUB_STEP_SUMMARY"
+          issues=$(gh api --paginate "$api?creator=github-actions%5Bbot%5D&state=all&per_page=100" --slurp)
+          issue=$(jq -c --arg title "$title" 'add | map(select(.title == $title and (.pull_request | not))) | first' <<<"$issues")
+          if [[ "$issue" != null ]] && jq -e --arg msg "$body" '.body | startswith($msg)' <<<"$issue" >/dev/null; then
+            exit 0
+          fi
+          body+=" [Run]($run). No branch was changed. Owner approval is required before integration."
+          if [[ "$issue" == null ]]; then
+            gh api "$api" -f title="$title" -f body="$body" --silent
+          else
+            number=$(jq -er .number <<<"$issue")
+            gh api "$api/$number" -X PATCH -f state=open -f body="$body" --silent
+          fi
