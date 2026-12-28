@@ -810,10 +810,10 @@
     "ui.workspace_options.preferences": "Izkārtojuma iestatījumi…",
     "ui.workspace_options.reset_done": "Darba vide {workspace} atiestatīta uz noklusējuma izkārtojumu",
     "ui.workspace_options.save_layout": "Saglabāt izkārtojumu kā…",
-    "update.dmg_ready": "Diska attēls ir pārbaudīts un gatavs. Finder to atvērs pēc SolidCraft aizvēršanas.",
-    "update.dmg_step_copy": "2. Programmā Finder velciet SolidCraft uz Applications, aizstājot iepriekšējo versiju.",
+    "update.dmg_ready": "Diska attēls ir pārbaudīts un gatavs. Finder to atvērs pēc GitterCraft aizvēršanas.",
+    "update.dmg_step_copy": "2. Programmā Finder velciet GitterCraft uz Applications, aizstājot iepriekšējo versiju.",
     "update.dmg_step_quit": "1. Izvēlieties Iziet un atjaunināt, tad saglabājiet nesaglabātos modeļus, kad tas tiek prasīts.",
-    "update.dmg_step_reopen": "3. Atkal atveriet SolidCraft no Applications.",
+    "update.dmg_step_reopen": "3. Atkal atveriet GitterCraft no Applications.",
     "update.prepare_dmg": "Lejupielādēt un pārbaudīt",
     "update.quit_and_update": "Iziet un atjaunināt"
   }

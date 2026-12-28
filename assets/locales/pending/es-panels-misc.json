@@ -100,10 +100,10 @@
     "timeline.body_transfer_design": "el diseño",
     "timeline.body_transfer_moves": "Mueve {bodies} de {from} a {to}",
     "timeline.hole_start_moved": "Inicio movido {distance} mm hasta la primera cara a lo largo del eje.",
-    "update.dmg_ready": "La imagen de disco está verificada y lista. Finder la abrirá cuando SolidCraft se cierre.",
-    "update.dmg_step_copy": "2. En Finder, arrastra SolidCraft a Aplicaciones y reemplaza la versión anterior.",
+    "update.dmg_ready": "La imagen de disco está verificada y lista. Finder la abrirá cuando GitterCraft se cierre.",
+    "update.dmg_step_copy": "2. En Finder, arrastra GitterCraft a Aplicaciones y reemplaza la versión anterior.",
     "update.dmg_step_quit": "1. Elige Salir y actualizar y guarda los diseños sin guardar cuando se te pida.",
-    "update.dmg_step_reopen": "3. Vuelve a abrir SolidCraft desde Aplicaciones.",
+    "update.dmg_step_reopen": "3. Vuelve a abrir GitterCraft desde Aplicaciones.",
     "update.prepare_dmg": "Descargar y verificar",
     "update.quit_and_update": "Salir y actualizar"
   }

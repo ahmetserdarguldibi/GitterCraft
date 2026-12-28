@@ -35,22 +35,20 @@ use solidcraft_theme::Tokens;
 pub const STORE_BUILD: bool = cfg!(feature = "mas");
 
 /// The repository releases come from.
-pub const REPO: &str = "tangency-labs/solidcraft";
+pub const REPO: &str = "ahmetserdarguldibi/GitterCraft";
 /// The one request an update check makes.
-pub const LATEST_API: &str = "https://api.github.com/repos/tangency-labs/solidcraft/releases/latest";
+pub const LATEST_API: &str = "https://api.github.com/repos/ahmetserdarguldibi/GitterCraft/releases/latest";
 /// Where Download goes when no package fits this installation.
-pub const RELEASES_PAGE: &str = "https://github.com/tangency-labs/solidcraft/releases/latest";
-/// Release pages and assets must be on GitHub, under this repository. The repository moved to the
-/// `tangency-labs` organisation, so releases may still name either owner (older releases and the
-/// links GitHub redirects keep the old one).
-const RELEASE_PREFIXES: [&str; 2] = ["https://github.com/bherbruck/solidcraft/releases/", "https://github.com/tangency-labs/solidcraft/releases/"];
-
-/// A release page or asset URL: github.com, one of the two owners, exactly `solidcraft`, then
-/// `/releases/` (the trailing slash rules out look-alike names such as `solidcraft-evil`).
+pub const RELEASES_PAGE: &str = "https://github.com/ahmetserdarguldibi/GitterCraft/releases/latest";
+/// Only the fork may supply packages. Reject paths that a URL parser would normalize outside it.
 fn is_release_url(url: &str) -> bool {
-    RELEASE_PREFIXES.iter().any(|p| url.starts_with(p))
+    url.strip_prefix("https://github.com/ahmetserdarguldibi/GitterCraft/releases/").is_some_and(|path| {
+        !path.is_empty()
+            && !path.contains(['\\', '%'])
+            && !path.chars().any(|c| c.is_control() || c.is_whitespace())
+            && !path.split('/').any(|part| matches!(part, "." | ".."))
+    })
 }
-
 /// While the app stays open, automatic checks run once a day (every start checks too).
 pub const CHECK_INTERVAL_S: f64 = 24.0 * 3600.0;
 /// Seconds between automatic checks while the app stays open: the policy's hours
@@ -75,7 +73,7 @@ const MAX_ASSETS: usize = 400;
 const TAB_ROOM: f32 = 300.0;
 
 /// The Linux app ID (Flatpak, desktop files).
-pub const APP_ID: &str = "io.tangencylabs.solidcraft";
+pub const APP_ID: &str = "io.github.ahmetserdarguldibi.GitterCraft";
 
 pub use solidcraft_engine::plugin::github::{FetchError, HttpGet};
 
@@ -104,7 +102,7 @@ pub fn comparable(v: &semver::Version) -> semver::Version {
 /// candidate and nightly releases are all tagged `v<version>`), else, for a development build or
 /// a string that is not a version, the release history.
 pub fn release_notes_url(version: &str, release_build: bool) -> String {
-    const HISTORY: &str = "https://github.com/tangency-labs/solidcraft/releases";
+    const HISTORY: &str = "https://github.com/ahmetserdarguldibi/GitterCraft/releases";
     if release_build && parse_version(version).is_some() && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')) {
         format!("{HISTORY}/tag/v{version}")
     } else {
@@ -187,10 +185,10 @@ pub struct Probe<'a> {
     /// The running executable.
     pub exe: Option<PathBuf>,
     pub exists: &'a dyn Fn(&Path) -> bool,
-    /// Where the Windows installer put SolidCraft (`HKLM\Software\SolidCraft`, `InstallDir`): a
+    /// Where the Windows installer put GitterCraft (`HKLM\Software\GitterCraft`, `InstallDir`): a
     /// folder chosen in its wizard can be anywhere, not only under Program Files (#1870).
     pub msi_dir: Option<PathBuf>,
-    /// The same record for a "just for me" install (`HKCU\Software\SolidCraft`, `InstallDir`).
+    /// The same record for a "just for me" install (`HKCU\Software\GitterCraft`, `InstallDir`).
     pub msi_user_dir: Option<PathBuf>,
 }
 
@@ -208,7 +206,7 @@ pub fn detect(p: &Probe) -> InstallKind {
             if let Some(id) = env("FLATPAK_ID") {
                 return InstallKind::Flatpak(id);
             }
-            if is_snap(&env) {
+            if is_snap(&env) && env("SNAP_NAME").is_none_or(|n| n.starts_with("gittercraft")) {
                 // Locally installed (unasserted) snaps have revisions x1, x2, …
                 return InstallKind::Snap { store: !env("SNAP_REVISION").is_some_and(|r| r.starts_with('x')) };
             }
@@ -217,10 +215,10 @@ pub fn detect(p: &Probe) -> InstallKind {
             }
             if exe.starts_with("/usr") {
                 // nfpm installs both packages under /usr; dpkg keeps a file list per package.
-                if (p.exists)(Path::new("/var/lib/dpkg/info/solidcraft.list")) {
+                if (p.exists)(Path::new("/var/lib/dpkg/info/gittercraft.list")) {
                     // The source file the install instructions add (one-line or deb822 format).
-                    let repo = (p.exists)(Path::new("/etc/apt/sources.list.d/solidcraft.list"))
-                        || (p.exists)(Path::new("/etc/apt/sources.list.d/solidcraft.sources"));
+                    let repo = (p.exists)(Path::new("/etc/apt/sources.list.d/gittercraft.list"))
+                        || (p.exists)(Path::new("/etc/apt/sources.list.d/gittercraft.sources"));
                     return InstallKind::Deb { repo };
                 }
                 if (p.exists)(Path::new("/var/lib/rpm")) || (p.exists)(Path::new("/usr/lib/sysimage/rpm")) {
@@ -243,7 +241,7 @@ pub fn detect(p: &Probe) -> InstallKind {
             if installed || under("ProgramFiles") || under("ProgramW6432") || under("ProgramFiles(x86)") {
                 return InstallKind::WindowsMsi;
             }
-            if exe.parent().is_some_and(|d| (p.exists)(&d.join("solidcraft-cli.exe"))) {
+            if exe.parent().is_some_and(|d| (p.exists)(&d.join("gittercraft-cli.exe")) || (p.exists)(&d.join("solidcraft-cli.exe"))) {
                 return InstallKind::WindowsPortable;
             }
             InstallKind::WindowsExe
@@ -253,10 +251,10 @@ pub fn detect(p: &Probe) -> InstallKind {
     }
 }
 
-/// The SolidCraft Snap is running: `SNAP` is set and `SNAP_NAME`, when set, is ours. SolidCraft
+/// The GitterCraft Snap is running: `SNAP` is set and `SNAP_NAME`, when set, is ours. SolidCraft
 /// started from a terminal inside another snap (a confined editor) sees that snap's variables.
 pub(crate) fn is_snap(env: &dyn Fn(&str) -> Option<String>) -> bool {
-    env("SNAP").is_some() && env("SNAP_NAME").is_none_or(|n| n.starts_with("solidcraft"))
+    env("SNAP").is_some() && env("SNAP_NAME").is_none_or(|n| n.starts_with("gittercraft") || n.starts_with("solidcraft"))
 }
 
 /// `path` is inside `dir` (Windows paths: case-insensitive).
@@ -303,7 +301,7 @@ pub fn this_install() -> InstallKind {
 #[cfg(windows)]
 fn msi_install_dir(machine: bool) -> Option<PathBuf> {
     let hive = if machine { winreg::enums::HKEY_LOCAL_MACHINE } else { winreg::enums::HKEY_CURRENT_USER };
-    let key = winreg::RegKey::predef(hive).open_subkey(r"Software\SolidCraft").ok()?;
+    let key = winreg::RegKey::predef(hive).open_subkey(r"Software\GitterCraft").ok()?;
     key.get_value::<String, _>("InstallDir").ok().map(PathBuf::from)
 }
 
@@ -321,8 +319,8 @@ pub const MANAGED_ENV: &str = "SOLIDCRAFT_MANAGED_BY";
 /// The ArtCraft Launcher's name, shown when its install record (not the variable) says it manages this copy.
 const LAUNCHER_NAME: &str = "ArtCraft Launcher";
 
-/// The key the launcher files SolidCraft under in its `installed.json`.
-const LAUNCHER_APP_ID: &str = "solidcraft";
+/// The key the launcher files GitterCraft under in its `installed.json`.
+const LAUNCHER_APP_ID: &str = "gittercraft";
 
 /// The longest manager name shown (the variable is untrusted text).
 const MAX_MANAGER_NAME: usize = 64;
@@ -456,7 +454,7 @@ impl InstallKind {
     pub fn update_command(&self, asset: Option<&str>) -> Option<String> {
         match self {
             InstallKind::Flatpak(id) => Some(format!("flatpak update {id}")),
-            InstallKind::Snap { store: true } => Some("sudo snap refresh solidcraft".into()),
+            InstallKind::Snap { store: true } => Some("sudo snap refresh gittercraft".into()),
             InstallKind::Snap { store: false } => {
                 Some(format!("sudo snap install --dangerous ./{}", asset.unwrap_or("solidcraft-linux-x86_64.snap")))
             }
@@ -580,7 +578,7 @@ impl Release {
             })
             .collect();
         Ok(Release {
-            name: Some(s("name")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("SolidCraft {tag}")),
+            name: Some(s("name")).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("GitterCraft {tag}")),
             tag,
             notes,
             page,
@@ -597,10 +595,13 @@ impl Release {
     /// The asset that fits `kind` on `arch`, if this release has it.
     pub fn asset_for(&self, kind: &InstallKind, arch: &str) -> Option<&Asset> {
         let name = asset_name(kind, arch, self.version())?;
-        self.assets.iter().find(|a| a.name == name).or_else(|| {
+        let branded = name.replacen("solidcraft-", "gittercraft-", 1);
+        let find = |file: &str| self.assets.iter().find(|a| a.name.eq_ignore_ascii_case(file));
+        // The inherited packaging workflow still emits solidcraft-* inside our own releases.
+        find(&branded).or_else(|| find(&name)).or_else(|| {
             // A release without the portable zip: the raw x64 .exe it has always had.
-            let lone = format!("SolidCraft-{}-windows-x64.exe", self.version());
-            (*kind == InstallKind::WindowsExe && arch == "x86_64").then(|| self.assets.iter().find(|a| a.name == lone)).flatten()
+            let lone = format!("GitterCraft-{}-windows-x64.exe", self.version());
+            (*kind == InstallKind::WindowsExe && arch == "x86_64").then(|| find(&lone).or_else(|| find(&lone.replace("GitterCraft", "SolidCraft")))).flatten()
         })
     }
 
@@ -918,7 +919,16 @@ fn poll(app: &mut SolveApp) {
         }
         Err(e) => {
             log::info!("update check: {e}");
-            app.updater.status = if manual { Status::Failed(e.to_string()) } else { Status::Idle };
+            app.updater.status = if !manual {
+                Status::Idle
+            } else if app.updater.feed.is_none()
+                && app.policy.update_feed_url().is_none()
+                && matches!(&e, FetchError::Failed(reason) if reason == "GitHub answered HTTP 404")
+            {
+                Status::Failed(tr!("update.no_stable_release").to_string())
+            } else {
+                Status::Failed(e.to_string())
+            };
         }
     }
 }
@@ -968,7 +978,7 @@ pub fn start_install(app: &mut SolveApp, ctx: &egui::Context) {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let ctx = ctx.clone();
-        let staging = std::env::temp_dir().join("solidcraft-update");
+        let staging = std::env::temp_dir().join("gittercraft-update");
         let net = install::Net { get, download, feed, feed_url };
         let spawned = std::thread::Builder::new().name("update-install".into()).spawn(move || {
             let result = install::run(&release, &kind, &method, std::env::consts::ARCH, &net, &staging, &progress);

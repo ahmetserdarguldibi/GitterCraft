@@ -344,8 +344,8 @@ pub fn apply(method: &Method, package: &Path) -> Result<Outcome, String> {
         }
         Method::Exe(exe) if is_zip(package) => {
             let new = sibling(exe, ".new")?;
-            if !unzip_one(package, "solidcraft.exe", &new)? {
-                return Err("the portable zip has no solidcraft.exe".into());
+            if !unzip_one(package, "GitterCraft.exe", &new)? && !unzip_one(package, "solidcraft.exe", &new)? {
+                return Err("the portable zip has no GitterCraft executable".into());
             }
             let _ = std::fs::remove_file(package);
             swap(exe, &new).inspect_err(|_| {
@@ -360,7 +360,8 @@ pub fn apply(method: &Method, package: &Path) -> Result<Outcome, String> {
         Method::PortableZip(exe) => {
             let dir = exe.parent().ok_or_else(|| format!("{} has no folder", exe.display()))?;
             let name = exe.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "solidcraft.exe".into());
-            let files = [name.as_str(), "solidcraft-cli.exe"];
+            let cli = if dir.join("gittercraft-cli.exe").exists() { "gittercraft-cli.exe" } else { "solidcraft-cli.exe" };
+            let files = [name.as_str(), cli];
             let mut extracted = Vec::new();
             for file in files {
                 let to = dir.join(format!("{file}.update"));
@@ -471,7 +472,11 @@ fn make_executable(_: &Path) -> Result<(), String> {
 
 /// At start: delete the executable a previous update moved aside (`solidcraft.exe.old`).
 pub fn clean_up_after_update(exe: Option<&Path>) {
-    for file in [exe.map(Path::to_path_buf), exe.and_then(|e| e.parent()).map(|d| d.join("solidcraft-cli.exe"))].into_iter().flatten() {
+    let cli = exe.and_then(Path::parent).map(|dir| {
+        let branded = dir.join("gittercraft-cli.exe");
+        if branded.exists() { branded } else { dir.join("solidcraft-cli.exe") }
+    });
+    for file in [exe.map(Path::to_path_buf), cli].into_iter().flatten() {
         if let Ok(old) = sibling(&file, ".old")
             && old.exists()
         {

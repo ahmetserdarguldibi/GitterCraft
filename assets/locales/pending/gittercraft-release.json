@@ -1,0 +1,29 @@
+{
+  "ar": {
+    "update.no_stable_release": "لم يعثر GitHub على إصدار مستقر من GitterCraft."
+  },
+  "de": {
+    "update.no_stable_release": "GitHub hat keine stabile Version von GitterCraft gefunden."
+  },
+  "en": {
+    "update.no_stable_release": "GitHub could not find a stable GitterCraft release."
+  },
+  "he": {
+    "update.no_stable_release": "לא נמצאה גרסה יציבה של GitterCraft ב-GitHub."
+  },
+  "ja": {
+    "update.no_stable_release": "GitHub に GitterCraft の安定版が見つかりませんでした。"
+  },
+  "ko": {
+    "update.no_stable_release": "GitHub에서 GitterCraft 안정 버전을 찾을 수 없습니다."
+  },
+  "tr": {
+    "update.no_stable_release": "GitHub’da kararlı bir GitterCraft sürümü bulunamadı."
+  },
+  "vi": {
+    "update.no_stable_release": "Không tìm thấy bản phát hành GitterCraft ổn định trên GitHub."
+  },
+  "zh": {
+    "update.no_stable_release": "在 GitHub 上未找到 GitterCraft 稳定版。"
+  }
+}
