@@ -601,7 +601,9 @@ impl Release {
         find(&branded).or_else(|| find(&name)).or_else(|| {
             // A release without the portable zip: the raw x64 .exe it has always had.
             let lone = format!("GitterCraft-{}-windows-x64.exe", self.version());
-            (*kind == InstallKind::WindowsExe && arch == "x86_64").then(|| find(&lone).or_else(|| find(&lone.replace("GitterCraft", "SolidCraft")))).flatten()
+            (*kind == InstallKind::WindowsExe && arch == "x86_64")
+                .then(|| find(&lone).or_else(|| find(&lone.replace("GitterCraft", "SolidCraft"))))
+                .flatten()
         })
     }
 

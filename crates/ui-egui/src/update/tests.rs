@@ -1182,7 +1182,15 @@ fn only_gittercraft_releases_are_accepted() {
     release.assets[0].name = "GitterCraft-windows-x64.msi".into();
     assert!(release.asset_for(&InstallKind::WindowsMsi, "x86_64").is_some());
     // Any other owner, repository, host or scheme is dropped.
-    for owner in ["bherbruck/solidcraft", "tangency-labs/solidcraft", "ahmetserdarguldibi/GitterCraft-evil", "evil/solidcraft", "tangency-labs/solidcraft-evil", "tangency-labs.evil/solidcraft", "bherbruck/other"] {
+    for owner in [
+        "bherbruck/solidcraft",
+        "tangency-labs/solidcraft",
+        "ahmetserdarguldibi/GitterCraft-evil",
+        "evil/solidcraft",
+        "tangency-labs/solidcraft-evil",
+        "tangency-labs.evil/solidcraft",
+        "bherbruck/other",
+    ] {
         let r = parse(owner);
         assert_eq!(r.page, RELEASES_PAGE, "{owner}");
         assert!(r.assets.is_empty(), "{owner}");
