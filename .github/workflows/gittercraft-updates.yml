@@ -47,6 +47,8 @@ jobs:
     if: needs.monitor.outputs.ahead != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    outputs:
+      conflicts: ${{ steps.tree.outputs.conflicts }}
     # Public snapshots only. Candidate code gets no credentials, caches or write access.
     permissions: {}
     env:
@@ -57,16 +59,23 @@ jobs:
       COMMON: ${{ needs.monitor.outputs.common }}
     steps:
       - name: Check the exact proposed tree in a disposable checkout
+        id: tree
         shell: bash
         run: |
           set -euo pipefail
           git init -q
           git fetch --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$BASE" "$COMMON"
           git fetch --no-tags --depth=1 https://github.com/tangency-labs/solidcraft.git "$TIP"
-          if ! tree=$(git merge-tree --write-tree --name-only --merge-base="$COMMON" "$BASE" "$TIP"); then
+          # Exit code 1 means merge conflicts, which the owner resolves by hand. The review issue
+          # reports them, so they are not a failed run. Any other code is a real error.
+          code=0
+          tree=$(git merge-tree --write-tree --name-only --merge-base="$COMMON" "$BASE" "$TIP") || code=$?
+          if [[ "$code" == 1 ]]; then
             printf '%s\n' "$tree"
-            exit 1
+            echo 'conflicts=true' >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          [[ "$code" == 0 ]] || exit "$code"
           git read-tree -u --reset "$tree"
           cargo test --locked -p solidcraft-display-units -p solidcraft-color
           cargo test --locked -p solidcraft-ui-egui --lib update::
@@ -87,6 +96,7 @@ jobs:
           AHEAD: ${{ needs.monitor.outputs.ahead }}
           STABLE: ${{ needs.monitor.outputs.stable }}
           RESULT: ${{ needs.smoke.result }}
+          CONFLICTS: ${{ needs.smoke.outputs.conflicts }}
           MONITOR: ${{ needs.monitor.result }}
         shell: bash
         run: |
@@ -97,7 +107,11 @@ jobs:
           if [[ "$MONITOR" == success ]]; then
             body="Stable release [$STABLE](https://github.com/tangency-labs/solidcraft/releases/tag/$STABLE)."
             body+=" [Review $AHEAD upstream commits]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$TIP)."
-            body+=" Tests on the proposed development tree **$RESULT**."
+            if [[ "$CONFLICTS" == true ]]; then
+              body+=' The merge has **conflicts** to resolve by hand, so no tests ran.'
+            else
+              body+=" Tests on the proposed development tree **$RESULT**."
+            fi
           else
             body='Metadata check failed. No candidate was tested.'
           fi
