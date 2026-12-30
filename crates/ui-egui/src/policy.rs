@@ -155,6 +155,13 @@ fn recommendable(pref: &str) -> bool {
 pub fn load_choices(app: &mut SolveApp, saved: &serde_json::Value) {
     app.policy.untouched.clear();
     app.policy.chosen.clear();
+    // Older profiles store an explicit theme as a boolean, even when it matches
+    // today's default. A recommendation marks its omitted theme separately.
+    if saved.get("dark").and_then(serde_json::Value::as_bool).is_some()
+        && saved.get("theme_default").and_then(serde_json::Value::as_bool) != Some(true)
+    {
+        app.policy.chosen.insert("theme");
+    }
     for lock in LOCKS.iter().filter(|lock| recommendable(lock.pref)) {
         if saved.get("preferences").and_then(|p| p.get(lock.pref)).is_some() {
             app.policy.chosen.insert(lock.pref);

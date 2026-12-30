@@ -9603,7 +9603,7 @@ mod tests {
     fn light_window_and_viewport_defaults_preserve_saved_choices() {
         let prefs = Prefs::default();
         assert_eq!(prefs.theme, "light");
-        assert_eq!(prefs.viewport_theme, crate::theme::ViewportTheme::Light);
+        assert_eq!(prefs.viewport_theme, crate::theme::ViewportTheme::Theme);
         assert!(!crate::UiState::default().dark);
         let saved = lenient(&serde_json::json!({"theme":"dark","viewport_theme":"theme"}));
         assert_eq!(saved.theme, "dark");
@@ -9652,7 +9652,7 @@ mod tests {
         // Asked for, an unknown value is refused; read from saved preferences, it is the default.
         assert!(h.call("ui.prefs", json!({"viewport_theme": "dim"}))["error"].is_string());
         let read: crate::theme::ViewportTheme = serde_json::from_value(json!("dim")).unwrap();
-        assert_eq!(read, crate::theme::ViewportTheme::Light);
+        assert_eq!(read, crate::theme::ViewportTheme::Theme);
     }
 
     /// The 3D view's background in one colour of the user's (#7688): `ui.prefs` sets it, the next
@@ -10188,7 +10188,7 @@ mod tests {
                 assert_eq!(h.app.preferences.theme, base, "scrolling does not select a theme");
                 assert_eq!(h.app.preferences.ui_scale, 1.0);
                 assert_eq!(h.app.preferences.viewport_background, None);
-                assert_eq!(h.app.preferences.viewport_theme, crate::theme::ViewportTheme::Light);
+                assert_eq!(h.app.preferences.viewport_theme, crate::theme::ViewportTheme::Theme);
                 assert!(!h.app.preferences.logo_accent);
                 assert!(h.app.preferences.theme_follow.is_empty() && h.app.preferences.ui_font.is_empty());
                 assert_eq!(h.app.preferences.color_vision, solidcraft_theme::ColorVision::Off);
@@ -11306,7 +11306,7 @@ mod tests {
         control(&mut h.app, &json!({"button":"defaults"})).unwrap();
         h.frames(2);
         assert!(h.app.preferences.theme_options.is_empty());
-        assert_eq!(Tokens::get().panel, Tokens::dark().panel);
+        assert_eq!(Tokens::get().panel, Tokens::light().panel);
         control(&mut h.app, &json!({"button":"cancel"})).unwrap();
         h.frames(2);
         assert_eq!(Tokens::get().panel, egui::Color32::from_rgb(0xab, 0xcd, 0xef));

@@ -48,7 +48,7 @@ macro_rules! appearance_preferences {
             viewport_background_middle: Option<[u8; 3]> = None, PAGE_APPEARANCE;
             /// The 3D view's colours: the theme's own, or the Light or Dark theme's whatever the window
             /// uses (#4146).
-            viewport_theme: crate::theme::ViewportTheme = crate::theme::ViewportTheme::Light, PAGE_APPEARANCE;
+            viewport_theme: crate::theme::ViewportTheme = crate::theme::ViewportTheme::Theme, PAGE_APPEARANCE;
         }
     };
 }

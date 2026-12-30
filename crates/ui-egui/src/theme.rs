@@ -246,8 +246,8 @@ pub fn publish_tab(tab: &str, sketch_open: bool, tool_active: bool, ctx: &egui::
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ViewportTheme {
-    Theme,
     #[default]
+    Theme,
     Light,
     Dark,
 }
@@ -287,7 +287,7 @@ impl ViewportTheme {
     }
 }
 
-/// Unknown saved values use the default light viewport.
+/// From saved preferences: an unknown value is Theme, as [`solidcraft_theme::ColorVision`]'s is Off.
 impl<'de> Deserialize<'de> for ViewportTheme {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v = serde_json::Value::deserialize(d)?;
