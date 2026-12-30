@@ -21,7 +21,7 @@ macro_rules! appearance_preferences {
             logo_accent: bool = false, PAGE_APPEARANCE;
             /// `dark`, `light` or `system` (follow the operating system), or a theme file's id: a
             /// built-in one (`gruvbox-dark`, …) or one of `custom_themes` (#2255).
-            theme: String = "dark".into(), PAGE_APPEARANCE;
+            theme: String = "light".into(), PAGE_APPEARANCE;
             /// Theme used when the operating system is light; unknown ids resolve to Light.
             theme_day: String = "light".into(), PAGE_APPEARANCE;
             /// Desktop: a `solidcraft-theme/1` file another tool writes, followed as the theme and
@@ -48,7 +48,7 @@ macro_rules! appearance_preferences {
             viewport_background_middle: Option<[u8; 3]> = None, PAGE_APPEARANCE;
             /// The 3D view's colours: the theme's own, or the Light or Dark theme's whatever the window
             /// uses (#4146).
-            viewport_theme: crate::theme::ViewportTheme = crate::theme::ViewportTheme::Theme, PAGE_APPEARANCE;
+            viewport_theme: crate::theme::ViewportTheme = crate::theme::ViewportTheme::Light, PAGE_APPEARANCE;
         }
     };
 }

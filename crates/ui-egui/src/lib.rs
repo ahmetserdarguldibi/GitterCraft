@@ -642,7 +642,7 @@ pub struct UiState {
     /// The saved design and Preferences remain unchanged.
     #[serde(skip)]
     pub sketch_open_view: sketch_palette::SketchOpenView,
-    /// Dark theme (the default); a preference kept between runs.
+    /// Whether the window uses dark colours. New profiles start in Light.
     pub dark: bool,
     /// Selection filter: kinds a click doesn't pick (`vertices`, `edges`, `faces`, `sketch`).
     pub pick_off: Vec<String>,
@@ -726,7 +726,7 @@ impl Default for UiState {
             dimension_hide_design_unit: false,
             constraint_glyphs_selected_only: false,
             sketch_open_view: Default::default(),
-            dark: true,
+            dark: false,
             pick_off: Vec::new(),
             render_pick: "face".into(),
             lasso_select: false,

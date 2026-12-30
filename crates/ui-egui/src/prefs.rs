@@ -2470,7 +2470,7 @@ fn defaults(app: &mut SolveApp, page: usize) {
         }
         PAGE_APPEARANCE => {
             app.prefs_window.follow.launch = None;
-            app.ui.dark = true;
+            app.ui.dark = app.preferences.theme == "dark";
         }
         PAGE_LAYOUT => {
             app.ui.layout = app.preferences.layout;
@@ -8704,7 +8704,7 @@ mod tests {
             ("update_changed_links", json!(false), PAGE_DESIGN),
             ("double_click_components", json!(false), PAGE_DESIGN),
             ("insert_lists_open_designs", json!(false), PAGE_DESIGN),
-            ("theme", json!("light"), PAGE_APPEARANCE),
+            ("theme", json!("dark"), PAGE_APPEARANCE),
             ("ui_scale", json!(1.25), PAGE_APPEARANCE),
             ("ui_font", json!("test font"), PAGE_APPEARANCE),
             ("layout", json!("compact"), PAGE_LAYOUT),
@@ -8749,7 +8749,7 @@ mod tests {
             ("history_bar_groups", json!(true), PAGE_LAYOUT),
             ("timeline_2d", json!(true), PAGE_LAYOUT),
             ("color_vision", json!("protan"), PAGE_APPEARANCE),
-            ("viewport_theme", json!("light"), PAGE_APPEARANCE),
+            ("viewport_theme", json!("dark"), PAGE_APPEARANCE),
             ("viewport_background", json!([255, 255, 255]), PAGE_APPEARANCE),
             ("viewport_background_bottom", json!([0, 0, 0]), PAGE_APPEARANCE),
             ("viewport_background_middle", json!([0, 0, 0]), PAGE_APPEARANCE),
@@ -9599,6 +9599,17 @@ mod tests {
         assert!(!h.app.ui.dark);
     }
 
+    #[test]
+    fn light_window_and_viewport_defaults_preserve_saved_choices() {
+        let prefs = Prefs::default();
+        assert_eq!(prefs.theme, "light");
+        assert_eq!(prefs.viewport_theme, crate::theme::ViewportTheme::Light);
+        assert!(!crate::UiState::default().dark);
+        let saved = lenient(&serde_json::json!({"theme":"dark","viewport_theme":"theme"}));
+        assert_eq!(saved.theme, "dark");
+        assert_eq!(saved.viewport_theme, crate::theme::ViewportTheme::Theme);
+    }
+
     /// The 3D view in the other theme's colours (#4146): `ui.prefs` sets it, the window keeps its
     /// theme and the next frame draws the view from the other side, and it is saved with the
     /// preferences. With a theme file on, the view takes the built-in Light or Dark colours.
@@ -9641,7 +9652,7 @@ mod tests {
         // Asked for, an unknown value is refused; read from saved preferences, it is the default.
         assert!(h.call("ui.prefs", json!({"viewport_theme": "dim"}))["error"].is_string());
         let read: crate::theme::ViewportTheme = serde_json::from_value(json!("dim")).unwrap();
-        assert_eq!(read, crate::theme::ViewportTheme::Theme);
+        assert_eq!(read, crate::theme::ViewportTheme::Light);
     }
 
     /// The 3D view's background in one colour of the user's (#7688): `ui.prefs` sets it, the next
@@ -9656,7 +9667,7 @@ mod tests {
         let mut h = crate::scenario::Harness::new();
         assert_eq!(h.app.preferences.viewport_background, None);
         for (theme, view_dark) in [("light", false), ("dark", true)] {
-            let out = h.call("ui.prefs", json!({"theme": theme, "viewport_background": [255, 255, 255]}));
+            let out = h.call("ui.prefs", json!({"theme": theme, "viewport_theme":"theme", "viewport_background": [255, 255, 255]}));
             assert!(out["error"].is_null(), "{out}");
             h.frames(2);
             let (t, white) = (Tokens::get(), egui::Color32::WHITE);
@@ -10177,7 +10188,7 @@ mod tests {
                 assert_eq!(h.app.preferences.theme, base, "scrolling does not select a theme");
                 assert_eq!(h.app.preferences.ui_scale, 1.0);
                 assert_eq!(h.app.preferences.viewport_background, None);
-                assert_eq!(h.app.preferences.viewport_theme, crate::theme::ViewportTheme::Theme);
+                assert_eq!(h.app.preferences.viewport_theme, crate::theme::ViewportTheme::Light);
                 assert!(!h.app.preferences.logo_accent);
                 assert!(h.app.preferences.theme_follow.is_empty() && h.app.preferences.ui_font.is_empty());
                 assert_eq!(h.app.preferences.color_vision, solidcraft_theme::ColorVision::Off);
@@ -11395,6 +11406,7 @@ mod tests {
     #[test]
     fn theme_options_followed_file_uses_its_id_and_reload_keeps_saved_entries() {
         let mut h = crate::scenario::Harness::new();
+        set(&mut h.app, &json!({"theme":"dark"})).unwrap();
         let path = h.dir.join("follow-options.json");
         let mut file = option_theme_file("Follow Options");
         file["base"] = json!("light");
@@ -13067,6 +13079,7 @@ mod tests {
     #[test]
     fn unapplied_changes_are_not_saved_while_the_dialog_is_open() {
         let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
+        set(&mut app, &json!({"theme":"dark"})).unwrap();
         assert_eq!(saved_prefs(&app)["preferences"]["theme"], "dark");
         assert_eq!(saved_prefs(&app)["preferences"]["sketch_tab_always"], false);
         // Open the dialog: the snapshot is taken as `show` and the control channel take it.
@@ -15307,6 +15320,7 @@ mod tests {
     #[test]
     fn preferences_dialog_cancel_apply_and_defaults() {
         let mut app = SolveApp::new(solidcraft_engine::Session::default(), Default::default());
+        set(&mut app, &json!({"theme":"dark"})).unwrap();
         control(&mut app, &json!({"open": "general"})).unwrap();
         assert!(app.prefs_window.shell.open && app.prefs_window.shell.section == 0);
         control(&mut app, &json!({"theme": "light", "ui_scale": 1.25, "zoom_to_cursor": false})).unwrap();
