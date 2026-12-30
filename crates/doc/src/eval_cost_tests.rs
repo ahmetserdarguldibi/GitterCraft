@@ -20498,3 +20498,10 @@ fn many_cosmetic_threads_edited_many_times_hold_no_body_once_the_model_is_droppe
     let held = seen.iter().filter(|w| w.is_alive()).count();
     assert_eq!(held, 0, "{held} of {} bodies are still held after the model and the design are dropped", seen.len());
 }
+
+#[test]
+fn structure_shells_distinguish_disjoint_surfaces() {
+    let triangles = [[0, 1, 2], [2, 1, 3], [4, 5, 6]];
+    assert_eq!(super::structure_shells(7, &triangles), 2);
+    assert_eq!(super::structure_shells(4, &triangles[..2]), 1);
+}

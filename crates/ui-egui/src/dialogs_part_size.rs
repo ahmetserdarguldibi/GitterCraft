@@ -47,6 +47,8 @@ pub struct Resize {
     pub length: Option<f64>,
     original_size: usize,
     /// The part's thread is cut into its body, not cosmetic.
+    pub detail: usize,
+    original_detail: usize,
     pub modeled: bool,
     original_modeled: bool,
     family: Family,
@@ -140,6 +142,7 @@ impl Resize {
             "bearing" => s == part.size.trim(),
             _ => s.eq_ignore_ascii_case(&part.size),
         })?;
+        let detail = crate::dialogs_parts::saved_detail(app, component);
         let modeled = part.thread.as_deref() == Some("modeled");
         Some(Self {
             component,
@@ -147,6 +150,8 @@ impl Resize {
             original_size: size,
             length: part.length,
             modeled,
+            detail,
+            original_detail: detail,
             original_modeled: modeled,
             family,
             source: app.session.doc.clone(),
@@ -214,7 +219,10 @@ pub fn rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Resize) -> bool {
         host.show([Field::choice("part_resize_length", "Length", &mut index, &labels)]);
         k.length = lengths.get(index).copied();
     }
-    host.show(crate::dialogs_parts::thread_fields(&k.family, &mut k.modeled));
+    crate::dialogs_parts::detail_row(host, &mut k.detail, true);
+    if k.detail == 1 {
+        host.show(crate::dialogs_parts::thread_fields(&k.family, &mut k.modeled));
+    }
     if let Some((size, _)) = k.family.sizes.get(k.size) {
         host.show([Field::value("configuration", "Configuration", &configuration_name(&k.family.id, size, k.length))]);
     }
@@ -226,6 +234,9 @@ pub fn rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Resize) -> bool {
 /// cut one, asked for or kept from the part as it is, shows a cosmetic thread; OK cuts it.
 pub(crate) fn preview(k: &Resize, cmds: &mut [(String, Value)]) {
     for (id, p) in cmds {
+        if id == "parts.resize" && k.detail == 2 {
+            crate::dialogs_parts::set_detail(p, 1);
+        }
         let modeled = match p.get("thread") {
             Some(thread) => thread.as_str() == Some("modeled"),
             None => k.original_modeled,
@@ -249,9 +260,15 @@ pub fn commands(app: &SolveApp, k: &Resize) -> Result<Vec<(String, Value)>, Stri
         }
         params["length"] = json!(length);
     }
-    if k.modeled != k.original_modeled {
+    if k.detail != k.original_detail {
+        crate::dialogs_parts::set_detail(&mut params, k.detail);
+    }
+    if k.detail == 1 && (k.modeled != k.original_modeled || (k.detail != k.original_detail && k.modeled && k.family.threaded)) {
         params["thread"] = json!(if k.modeled { "modeled" } else { "cosmetic" });
-    } else if k.size == k.original_size && k.source.parts.get(&k.component).is_some_and(|part| part.length == k.length) {
+    } else if k.detail == k.original_detail
+        && k.size == k.original_size
+        && k.source.parts.get(&k.component).is_some_and(|part| part.length == k.length)
+    {
         return Ok(Vec::new());
     }
     Ok(vec![("parts.resize".into(), params)])
@@ -349,6 +366,25 @@ mod tests {
         assert_eq!(preview[0].1["thread"], "cosmetic", "{preview:?}");
         let commands = crate::dialogs::apply_commands(&app, app.dialog.as_ref().unwrap()).unwrap();
         assert!(commands[0].1.get("thread").is_none(), "{commands:?}");
+    }
+
+    #[test]
+    fn machine_elements_levels_survive_resize_and_reopen() {
+        let (mut app, component) = part("bearing", "608", None);
+        let mut edit = Resize::new(&app, component).unwrap();
+        assert_eq!(edit.detail, 1);
+        edit.detail = 2;
+        let cmds = commands(&app, &edit).unwrap();
+        assert_eq!(cmds[0].1["detail"], "detailed");
+        app.run(&cmds[0].0, cmds[0].1.clone()).unwrap();
+        let file = std::env::temp_dir().join(format!("solidcraft-part-level-{}.solidcraft", std::process::id()));
+        app.run("file.save", json!({"path":file})).unwrap();
+        let mut reopened = Session::default();
+        reopened.execute("doc.open", &json!({"path":file})).unwrap();
+        let reopened = SolveApp::new(reopened, Default::default());
+        assert_eq!(Resize::new(&reopened, component).unwrap().detail, 2);
+        assert_eq!(reopened.session.model.state().bodies.len(), 10);
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

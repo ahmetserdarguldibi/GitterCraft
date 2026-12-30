@@ -1,0 +1,56 @@
+{
+  "ar": {
+    "home.hybrid": "هجين",
+    "home.hybrid_hint": "أجسام CAD دقيقة وفوكسلات في تصميم واحد",
+    "ui.hybrid_combine": "يُنشئ الدمج شبكة جديدة ويحتفظ بالأجسام الأصلية.",
+    "ui.hybrid_source": "استخدام جسم"
+  },
+  "de": {
+    "home.hybrid": "Hybrid",
+    "home.hybrid_hint": "Exakte CAD-Körper und Voxel in einem Modell",
+    "ui.hybrid_combine": "Kombinieren erstellt ein neues Gitter und behält die Ausgangskörper.",
+    "ui.hybrid_source": "Körper verwenden"
+  },
+  "en": {
+    "home.hybrid": "Hybrid",
+    "home.hybrid_hint": "Exact CAD solids and voxels in one design",
+    "ui.hybrid_combine": "Combine creates a new grid and keeps the source bodies.",
+    "ui.hybrid_source": "Use a body"
+  },
+  "he": {
+    "home.hybrid": "משולב",
+    "home.hybrid_hint": "גופי CAD מדויקים ווקסלים בתכנון אחד",
+    "ui.hybrid_combine": "השילוב יוצר רשת חדשה ושומר על גופי המקור.",
+    "ui.hybrid_source": "שימוש בגוף"
+  },
+  "ja": {
+    "home.hybrid": "ハイブリッド",
+    "home.hybrid_hint": "正確な CAD ソリッドとボクセルを同じ設計で使用",
+    "ui.hybrid_combine": "結合すると元のボディを維持したまま新しいグリッドが作成されます。",
+    "ui.hybrid_source": "ボディを使用"
+  },
+  "ko": {
+    "home.hybrid": "하이브리드",
+    "home.hybrid_hint": "하나의 설계에서 정밀 CAD 솔리드와 복셀 사용",
+    "ui.hybrid_combine": "결합하면 원본 바디를 유지하고 새 그리드를 만듭니다.",
+    "ui.hybrid_source": "바디 사용"
+  },
+  "tr": {
+    "home.hybrid": "Hibrit",
+    "home.hybrid_hint": "Aynı tasarımda hassas CAD katıları ve vokseller",
+    "ui.hybrid_combine": "Birleştirme yeni bir ızgara oluşturur ve kaynak gövdeleri korur.",
+    "ui.hybrid_source": "Gövde kullan"
+  },
+  "vi": {
+    "home.hybrid": "Kết hợp",
+    "home.hybrid_hint": "Khối CAD chính xác và voxel trong cùng một thiết kế",
+    "ui.hybrid_combine": "Phép kết hợp tạo lưới mới và giữ lại các khối gốc.",
+    "ui.hybrid_source": "Dùng một khối"
+  },
+  "zh": {
+    "home.hybrid": "混合",
+    "home.hybrid_hint": "在同一设计中使用精确 CAD 实体和体素",
+    "ui.hybrid_combine": "合并会创建新网格并保留源实体。",
+    "ui.hybrid_source": "使用实体"
+  }
+}

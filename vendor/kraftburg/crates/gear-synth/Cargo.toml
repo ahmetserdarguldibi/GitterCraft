@@ -1,0 +1,11 @@
+[package]
+name = "gear-synth"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gear-geometry.workspace = true
+gear-core.workspace = true
+gear-analysis.workspace = true
+serde.workspace = true
+thiserror.workspace = true

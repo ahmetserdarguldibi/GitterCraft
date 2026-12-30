@@ -994,3 +994,488 @@ fn timeline_edit_refuses_voronoi_fields_on_another_shape() {
     let def = run(&mut s, "timeline.inspect", json!({"feature": f})).to_string();
     assert!(!def.contains("\"seed\":\"") && !def.contains("\"corner_radius\":\""), "{def}");
 }
+
+fn new_grid_session() -> Session {
+    let mut s = crate::session();
+    run(&mut s, "file.new", json!({"mode":"voxel","voxel_spacing":0.25}));
+    s
+}
+fn grid_block_session() -> Session {
+    let mut s = new_grid_session();
+    run(&mut s, "solid.box", json!({"corner":[1,1,1],"length":6,"width":6,"height":6,"body_name":"Base"}));
+    s
+}
+
+#[test]
+fn voxel_assembly_hybrid_components_keep_original_geometry() {
+    let mut s = crate::session();
+    run(&mut s, "file.new", json!({"mode":"hybrid","voxel_spacing":0.25}));
+    run(&mut s, "solid.box", json!({"length":6,"width":6,"height":6,"body_name":"Case"}));
+    run(&mut s, "structure.tpms", json!({"body":"Case","pattern":"Gyroid","pitch":3,"thickness":0.7,"body_name":"Lattice"}));
+    let original = s.model.state().body("Lattice").unwrap().voxel.clone().unwrap();
+    run(&mut s, "component.from_bodies", json!({"bodies":["Case","Lattice"]}));
+    run(&mut s, "joint.as_built", json!({"type":"rigid","a":"Case","b":"Lattice"}));
+    run(&mut s, "solid.combine", json!({"target":"Case","tools":["Lattice"],"operation":"join","body_name":"Union"}));
+    let state = s.model.state();
+    assert_eq!(state.bodies.len(), 3);
+    assert!(!state.body("Case").unwrap().body.is_mesh());
+    assert_eq!(state.body("Lattice").unwrap().voxel.as_ref().unwrap().grid().3, original.grid().3);
+    assert!(state.body("Union").unwrap().voxel.as_ref().unwrap().sample([3., 3., 3.]) > 0.);
+}
+
+#[test]
+fn voxel_assembly_transfers_and_positions_grid_components() {
+    let mut s = new_grid_session();
+    for name in ["Hub", "Rotor"] {
+        run(&mut s, "solid.box", json!({"length":4,"width":4,"height":4,"operation":"new","body_name":name}));
+    }
+    let parts = run(&mut s, "component.from_bodies", json!({"bodies":["Hub","Rotor"]}));
+    let rotor = s.doc.occurrence_of(parts["components"][1]["component"].as_u64().unwrap()).unwrap().id;
+    run(&mut s, "occurrence.move", json!({"occurrence":rotor,"translate":[3,0,0],"capture":true}));
+    run(&mut s, "joint.as_built", json!({"type":"revolute","a":"Hub","b":"Rotor"}));
+    run(&mut s, "solid.combine", json!({"target":"Hub","tools":["Rotor"],"operation":"join","keep_tools":true}));
+    let state = s.model.state();
+    let hub = state.body("Hub").unwrap().voxel.as_ref().unwrap();
+    assert!(hub.sample([6., 2., 2.]) > 0.);
+    assert!(state.body("Rotor").unwrap().voxel.is_some());
+}
+
+#[test]
+fn voxel_assembly_keeps_cad_exact_until_combine() {
+    let dir = tempfile::tempdir().unwrap();
+    let part = dir.path().join("pin.sc");
+    let mut cad = crate::session();
+    run(&mut cad, "file.new", json!({"mode":"cad"}));
+    run(&mut cad, "solid.box", json!({"length":4,"width":4,"height":4,"body_name":"Pin"}));
+    run(&mut cad, "file.save", json!({"path":part}));
+
+    let mut s = new_grid_session();
+    run(&mut s, "component.create", json!({"name":"Housing","activate":true}));
+    run(&mut s, "solid.box", json!({"length":6,"width":6,"height":6,"body_name":"Grid"}));
+    run(&mut s, "component.activate", json!({"component":"root"}));
+    run(&mut s, "component.insert_design", json!({"path":part,"name":"Shaft","translate":[4,1,1]}));
+    run(&mut s, "component.break_link", json!({"component":"Shaft"}));
+    run(&mut s, "joint.as_built", json!({"type":"rigid","a":"Housing","b":"Shaft"}));
+    let path = dir.path().join("mixed.sc");
+    run(&mut s, "file.save", json!({"path":path}));
+    let mut s = crate::session();
+    run(&mut s, "doc.open", json!({"path":path}));
+    assert_eq!(run(&mut s, "joint.list", json!({}))["joints"].as_array().unwrap().len(), 1);
+    assert!(s.model.state().body("Grid").unwrap().voxel.is_some());
+    let pin = s.model.state().bodies.iter().find(|b| !b.body.is_mesh()).unwrap().name.clone();
+    run(&mut s, "solid.combine", json!({"target":"Grid","tools":[pin],"operation":"join","keep_tools":true}));
+    let state = s.model.state();
+    assert!(!state.body(&pin).unwrap().body.is_mesh());
+    let grid = state.body("Grid").unwrap().voxel.as_ref().unwrap();
+    assert!(grid.sample([7., 3., 3.]) > 0. && grid.sample([2., 3., 3.]) > 0.);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "solid.combine", json!({"target":pin,"tools":["Grid"],"operation":"join"}));
+    let state = s.model.state();
+    assert_eq!(state.bodies.len(), 1);
+    let grid = state.body(&pin).unwrap().voxel.as_ref().unwrap();
+    assert!(grid.sample([-2., 2., 2.]) > 0. && grid.sample([3., 2., 2.]) > 0.);
+}
+fn check_grid_bodies(s: &Session, n: usize) {
+    let state = s.model.state();
+    assert_eq!(state.bodies.len(), n);
+    for b in &state.bodies {
+        assert!(b.voxel.is_some());
+    }
+}
+#[test]
+fn modeling_modes_mirror() {
+    let mut s = grid_block_session();
+    run(&mut s, "solid.mirror", json!({"bodies":["Base"],"plane":"YZ"}));
+    check_grid_bodies(&s, 2);
+}
+#[test]
+fn modeling_modes_pattern() {
+    let mut s = grid_block_session();
+    run(&mut s, "solid.pattern.rectangular", json!({"bodies":["Base"],"dir1":[1,0,0],"count1":3,"spacing1":8}));
+    check_grid_bodies(&s, 3);
+}
+#[test]
+fn modeling_modes_shell() {
+    let mut s = grid_block_session();
+    run(&mut s, "solid.shell", json!({"faces":[],"thickness":1,"body":"Base"}));
+    check_grid_bodies(&s, 1);
+    assert!(s.model.state().body("Base").unwrap().voxel.as_ref().unwrap().sample([4.; 3]) < 0.);
+}
+fn grid_rectangle(s: &mut Session, name: &str, z: f64, r: f64) {
+    run(s, "sketch.create", json!({"plane":"XY","offset":z,"name":name}));
+    run(s, "sketch.rectangle.two_point", json!({"p0":[1,1],"p1":[r,r]}));
+    run(s, "sketch.finish", json!({}));
+}
+#[test]
+fn modeling_modes_loft() {
+    let mut s = new_grid_session();
+    grid_rectangle(&mut s, "Low", 0., 5.);
+    grid_rectangle(&mut s, "High", 5., 3.);
+    run(&mut s, "solid.loft", json!({"sections":[{"sketch":"Low"},{"sketch":"High"}],"body_name":"Loft"}));
+    check_grid_bodies(&s, 1);
+}
+#[test]
+fn modeling_modes_revolve() {
+    let mut s = new_grid_session();
+    grid_rectangle(&mut s, "Low", 0., 4.);
+    run(&mut s, "solid.revolve", json!({"sketch":"Low","axis":"y","operation":"new"}));
+    check_grid_bodies(&s, 1);
+}
+#[test]
+fn modeling_modes_sweep() {
+    let mut s = new_grid_session();
+    run(&mut s, "sketch.create", json!({"plane":"XY","name":"path"}));
+    run(&mut s, "sketch.line", json!({"points":[[0,0],[6,0]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "sketch.create", json!({"plane":"YZ","name":"prof"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0":[-1,-1],"p1":[1,1]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.sweep", json!({"sketch":"prof","path_sketch":"path","path":["l1"],"operation":"new"}));
+    check_grid_bodies(&s, 1);
+}
+
+#[test]
+fn modeling_modes_pipe_and_reconstruction() {
+    let mut s = new_grid_session();
+    run(&mut s, "sketch.create", json!({"plane":"XY","name":"Route"}));
+    run(&mut s, "sketch.line", json!({"points":[[0,0],[6,0]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.pipe", json!({"path_sketch":"Route","path":["l1"],"diameter":3,"wall":0.75,"body_name":"Tube"}));
+    check_grid_bodies(&s, 1);
+    let n = |s: &Session| {
+        let state = s.model.state();
+        let volume = state.body("Tube").unwrap().voxel.as_ref().unwrap();
+        assert!(volume.sample([3., 0., 0.]) < 0.);
+        assert!(volume.sample([3., 1., 0.]) > 0.);
+        volume.grid().2
+    };
+    let coarse = n(&s);
+    run(&mut s, "voxel.spacing", json!({"spacing":0.1}));
+    assert!(n(&s)[0] > coarse[0]);
+    run(&mut s, "voxel.spacing", json!({"spacing":null}));
+    assert!(s.doc.voxel_spacing.is_none());
+}
+
+#[test]
+fn hybrid_preserves_both_sources_across_replay() {
+    let mut s = crate::session();
+    run(&mut s, "file.new", json!({"mode":"hybrid","voxel_spacing":0.25}));
+    run(&mut s, "solid.box", json!({"length":6,"width":6,"height":6,"body_name":"Stock"}));
+    run(&mut s, "structure.tpms", json!({"body":"Stock","pattern":"Gyroid","pitch":3,"thickness":0.7,"body_name":"Core"}));
+    let original = s.model.state().body("Core").unwrap().voxel.clone().unwrap();
+    let check = |s: &Session| {
+        let state = s.model.state();
+        let solid = state.body("Stock").unwrap();
+        assert!(solid.voxel.is_none() && !solid.body.is_mesh());
+        assert!((solidcraft_kernel::measure(&solid.body).unwrap().volume - 216.).abs() < 1e-6);
+        assert_eq!(state.body("Core").unwrap().voxel.as_ref().unwrap().grid().3, original.grid().3);
+    };
+    check(&s);
+    for (target, tool, op) in [("Core", "Stock", "intersect"), ("Stock", "Core", "cut"), ("Core", "Stock", "join")] {
+        let out = run(&mut s, "solid.combine", json!({"target":target,"tools":[tool],"operation":op,"body_name":"Result"}));
+        assert_eq!(out["created_bodies"][0], "Result");
+        check(&s);
+        let result = s.model.state().body("Result").unwrap().voxel.clone().unwrap();
+        assert_eq!(s.model.state().bodies.len(), 3);
+        if op == "join" {
+            assert!(result.sample([3., 3., 3.]) > 0.);
+        }
+        run(&mut s, "edit.undo", json!({}));
+        assert!(s.model.state().body("Result").is_none());
+        check(&s);
+    }
+    run(&mut s, "edit.redo", json!({}));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hybrid.sc");
+    run(&mut s, "file.save", json!({"path":path}));
+    let mut reopened = crate::session();
+    run(&mut reopened, "doc.open", json!({"path":path}));
+    assert_eq!(reopened.doc.modeling_mode, Some(solidcraft_doc::ModelingMode::Hybrid));
+    check(&reopened);
+    run(&mut reopened, "voxel.spacing", json!({"spacing":0.2}));
+    assert!(!reopened.model.state().body("Stock").unwrap().body.is_mesh());
+    assert!(reopened.model.state().body("Result").unwrap().voxel.as_ref().unwrap().sample([3., 3., 3.]) > 0.);
+}
+
+#[test]
+fn hybrid_inserts_a_placed_voxel_part_and_keeps_its_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let part = dir.path().join("grid.sc");
+    let mut grid = new_grid_session();
+    run(&mut grid, "solid.box", json!({"length":4,"width":4,"height":4,"body_name":"Pin"}));
+    run(&mut grid, "file.save", json!({"path":part}));
+    let mut s = crate::session();
+    run(&mut s, "file.new", json!({"mode":"hybrid","voxel_spacing":0.25}));
+    run(&mut s, "solid.box", json!({"length":6,"width":6,"height":6,"body_name":"Block"}));
+    run(&mut s, "component.insert_design", json!({"path":part,"name":"Insert","translate":[4,1,1]}));
+    let state = s.model.state();
+    let pin = state.bodies.iter().find(|b| b.voxel.is_some()).unwrap();
+    assert_eq!(pin.body.triangle_mesh().unwrap().1.len(), grid.model.state().body("Pin").unwrap().body.triangle_mesh().unwrap().1.len());
+    run(&mut s, "solid.combine", json!({"target":"Block","tools":[pin.name],"operation":"join","body_name":"Union"}));
+    let after = s.model.state();
+    let result = after.body("Union").unwrap().voxel.as_ref().unwrap();
+    assert!(result.sample([7., 3., 3.]) > 0. && result.sample([2., 3., 3.]) > 0.);
+    assert!(after.body(&pin.name).unwrap().voxel.is_some());
+    assert!(!after.body("Block").unwrap().body.is_mesh());
+}
+
+#[test]
+fn hybrid_standalone_grid_leaves_exact_booleans_available() {
+    let mut s = crate::session();
+    run(&mut s, "file.new", json!({"mode":"hybrid","voxel_spacing":0.25}));
+    run(
+        &mut s,
+        "structure.tpms",
+        json!({"domain_x":6,"domain_y":6,"domain_z":6,
+        "pattern":"Gyroid","pitch":3,"thickness":0.7,"body_name":"Grid"}),
+    );
+    for (name, side) in [("Block", 6), ("Tool", 2)] {
+        run(&mut s, "solid.box", json!({"length":side,"width":side,"height":side,"operation":"new_body","body_name":name}));
+    }
+    run(&mut s, "solid.combine", json!({"target":"Block","tools":["Tool"],"operation":"cut"}));
+    let state = s.model.state();
+    assert_eq!(state.bodies.len(), 2);
+    assert!(state.body("Grid").unwrap().voxel.is_some());
+    let block = state.body("Block").unwrap();
+    assert!(!block.body.is_mesh());
+    assert!((solidcraft_kernel::measure(&block.body).unwrap().volume - 208.).abs() < 1e-6);
+    run(&mut s, "solid.move", json!({"bodies":["Grid"],"translate":[10,0,0]}));
+    let moved = s.model.state().body("Grid").unwrap().voxel.clone().unwrap();
+    assert!(moved.sample([3., 3., 3.]) <= 0.);
+    assert!(moved.grid().3.iter().any(|v| *v > 0.));
+    run(&mut s, "solid.move", json!({"bodies":["Grid"],"translate":[-10,0,0],"copy":true}));
+    assert_eq!(s.model.state().bodies.iter().filter(|b| b.voxel.is_some()).count(), 2);
+}
+
+#[test]
+fn modeling_modes_grid_history_and_boolean() {
+    let mut s = crate::session();
+    run(&mut s, "file.new", json!({"mode":"cad"}));
+    run(&mut s, "solid.box", json!({"length":6,"width":6,"height":6,"body_name":"Block"}));
+    let params = json!({"body":"Block","pattern":"Gyroid","pitch":3,"thickness":0.7});
+    assert!(s.execute("structure.tpms", &params).is_err());
+    assert!(!s.model.state().body("Block").unwrap().body.is_mesh());
+    assert!(s.execute("file.new", &json!({"mode":"voxel","voxel_spacing":-1})).is_err());
+    run(&mut s, "file.new", json!({"mode":"voxel","voxel_spacing":0.25}));
+    run(&mut s, "sketch.create", json!({"plane":"XY","name":"Base"}));
+    run(&mut s, "sketch.rectangle.two_point", json!({"p0":[0,0],"p1":[6,6]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance":6,"body_name":"Block"}));
+    let sample = |s: &Session| s.model.state().body("Block").unwrap().voxel.as_ref().unwrap().sample([3., 3., 3.]);
+    assert!(sample(&s) > 0.);
+    run(&mut s, "voxel.inspect", json!({"body":"Block","point":[3,3,3]}));
+    let temp = tempfile::tempdir().unwrap();
+    let dual = temp.path().join("block.stl");
+    run(&mut s, "file.export", json!({"path":dual,"format":"dual-stl"}));
+    assert!(std::fs::metadata(dual).unwrap().len() > 84);
+    for (command, key) in [("solid.fillet", "radius"), ("solid.chamfer", "distance")] {
+        run(&mut s, command, json!({"body":"Block","edges":[],(key):1.5}));
+        assert!(s.model.state().body("Block").unwrap().voxel.as_ref().unwrap().sample([0.1; 3]) <= 0.);
+        run(&mut s, "edit.undo", json!({}));
+    }
+    run(&mut s, "solid.box", json!({"corner":[2,2,2],"length":2,"width":2,"height":2,"body_name":"Hole"}));
+    run(&mut s, "solid.combine", json!({"target":"Block","tools":["Hole"],"operation":"Cut"}));
+    assert!(sample(&s) < 0.);
+    run(&mut s, "edit.undo", json!({}));
+    assert!(sample(&s) > 0.);
+    run(&mut s, "edit.redo", json!({}));
+    assert!(sample(&s) < 0.);
+    run(&mut s, "structure.tpms", params);
+    assert!(s.model.state().body("Block").unwrap().voxel.is_some());
+    let doc: solidcraft_doc::Document = serde_json::from_value(serde_json::to_value(&s.doc).unwrap()).unwrap();
+    assert_eq!(doc.modeling_mode, Some(solidcraft_doc::ModelingMode::Voxel));
+    assert_eq!(doc.voxel_spacing, Some(0.25));
+    assert!(s.execute("solid.fillet", &json!({})).is_err());
+    run(&mut s, "voxel.spacing", json!({"spacing":0.125}));
+    assert_eq!(s.doc.voxel_spacing, Some(0.125));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc.voxel_spacing, Some(0.25));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("block.nrrd");
+    run(&mut s, "file.export", json!({"path":path,"bodies":["Block"]}));
+    assert!(std::fs::read(path).unwrap().starts_with(b"NRRD0005"));
+}
+
+#[test]
+fn structure_mesh_step_modes_and_rejected_tolerance() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = crate::session();
+    run(&mut s, "file.new", json!({"mode":"voxel"}));
+    run(&mut s, "solid.box", json!({"length":1.6,"width":1.6,"height":1.6,"body_name":"Core"}));
+    run(&mut s, "structure.tpms", json!({"body":"Core","pattern":"Gyroid","pitch":4,"thickness":"700 um","sampling":"200 um","level":0.12}));
+    let path = dir.path().join("gyroid.step");
+    for (mode, marker) in [("tessellated", "TRIANGULATED"), ("faceted", "FACETED_BREP("), ("smooth", "RATIONAL_B_SPLINE_SURFACE(")] {
+        let mut params = json!({"path":path,"mesh_mode":mode});
+        if mode == "smooth" {
+            params["tolerance"] = json!("5 um");
+        }
+        let reply = run(&mut s, "file.export_step", params);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(reply["bytes"], text.len());
+        assert!(text.contains(marker), "{mode}: {}", &text[..text.len().min(500)]);
+        if mode == "smooth" {
+            assert!(text.contains("MANIFOLD_SOLID_BREP("));
+            assert_eq!(text.matches("ADVANCED_FACE(").count(), text.matches(marker).count());
+            assert_eq!(text.matches("ORIENTED_EDGE(").count(), 2 * text.matches("EDGE_CURVE(").count());
+        }
+    }
+    let before = std::fs::read(&path).unwrap();
+    assert!(s.execute("file.export_step", &json!({"path":path,"mesh_mode":"smooth","tolerance":-1})).is_err());
+    assert_eq!(before, std::fs::read(&path).unwrap());
+    assert!(s.model.state().body("Core").unwrap().body.is_mesh());
+}
+
+#[test]
+fn structure_layers_follow_the_body_and_redefine() {
+    let mut s = crate::session();
+    // Files from before mode selection support structures on exact stock.
+    s.doc_mut().modeling_mode = None;
+    run(&mut s, "solid.box", json!({"length":5,"width":5,"height":5,"body_name":"Core"}));
+    run(&mut s, "solid.box", json!({"corner":[12,0,0],"length":3,"width":3,"height":3,"body_name":"Spare"}));
+    run(&mut s, "structure.truss", json!({"name":"Lower","body":"Core","pattern":"BCC","pitch":4,"thickness":1,"end":50}));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(!s.model.state().body("Core").unwrap().body.is_mesh());
+    run(&mut s, "edit.redo", json!({}));
+    assert!(s.model.state().body("Core").unwrap().body.is_mesh());
+    run(&mut s, "structure.tpms", json!({"body":"Core","pattern":"Gyroid","pitch":4,"thickness":1,"start":50}));
+    run(
+        &mut s,
+        "timeline.redefine",
+        json!({"feature":"Lower","command":"structure.truss","params":{"body":"Core","pattern":"Octet","pitch":4,"thickness":1,"end":50}}),
+    );
+    for (id, pattern) in [("structure.texture", "Diamond"), ("structure.network", "Twill"), ("structure.porous", "Voronoi")] {
+        run(&mut s, id, json!({"body":"Core","pattern":pattern,"pitch":4,"thickness":1,"end":30}));
+    }
+    let st = s.model.state();
+    assert!(st.body("Core").unwrap().body.is_mesh());
+    assert!(!st.body("Spare").unwrap().body.is_mesh());
+    let data = serde_json::to_value(&s.doc).unwrap();
+    let restored: solidcraft_doc::Document = serde_json::from_value(data).unwrap();
+    assert!(matches!(&restored.find_feature("Lower").unwrap().kind,solidcraft_doc::FeatureKind::Structure{pattern,..} if pattern=="Octet"));
+}
+
+#[test]
+fn voxel_studio_mask_history_print_and_compute() {
+    let mut s = grid_block_session();
+    let values = |s: &Session| s.model.state().body("Base").unwrap().voxel.as_ref().unwrap().grid().3.to_vec();
+    run(&mut s, "structure.texture", json!({"body":"Base","pattern":"Diamond","axis":"Auto","pitch":3,"thickness":0.5,"placement":"Engrave"}));
+    let base = values(&s);
+    let mut mask =
+        json!({"name":"Stroke","body":"Base","pattern":"Paint mask","controls":[200,500,800,500],"level":15,"gradient":60,"pitch":4,"thickness":1});
+    run(&mut s, "structure.tune", mask.clone());
+    let painted = values(&s);
+    assert_ne!(base, painted);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(values(&s), base);
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(values(&s), painted);
+    let restored = serde_json::from_value(serde_json::to_value(&s.doc).unwrap()).unwrap();
+    assert_eq!(values(&crate::session_new(restored)), painted);
+    mask["controls"] = json!([1200, 500]);
+    mask["name"] = json!("Invalid");
+    assert!(s.execute("structure.tune", &mask).is_err());
+    let report = run(&mut s, "voxel.print", json!({"body":"Base","layer_mm":0.5,"process":"FDM"}));
+    assert!(report["volume_mm3"].as_f64().unwrap() > 0.);
+    assert!(report["layers"].as_u64().unwrap() >= 12);
+    let settings = run(&mut s, "voxel.compute", json!({}));
+    assert!(settings["backend"].is_string());
+    assert!(s.execute("voxel.compute", &json!({"chunk_mib":65})).is_err());
+    assert_eq!(values(&s), painted);
+    assert_eq!(s.doc.features.len(), 3);
+}
+
+#[test]
+fn voxel_studio_equation_rebuilds_as_periodic_field() {
+    let mut s = grid_block_session();
+    run(&mut s, "structure.tpms", json!({"body":"Base","pattern":"Gyroid","pitch":3,"thickness":0.7}));
+    let values = |s: &Session| s.model.state().body("Base").unwrap().voxel.as_ref().unwrap().grid().3.to_vec();
+    let base = values(&s);
+    run(
+        &mut s,
+        "structure.tune",
+        json!({"body":"Base","pattern":"Custom field","equation":"(x-0.5)^2+(y-0.5)^2+(z-0.5)^2-0.16","pitch":3,"thickness":0.7}),
+    );
+    let field = values(&s);
+    assert_ne!(field, base);
+    assert!(field.iter().any(|&v| v > 0.));
+    let restored = serde_json::from_value(serde_json::to_value(&s.doc).unwrap()).unwrap();
+    assert_eq!(values(&crate::session_new(restored)), field);
+}
+
+#[test]
+fn weave_volume_is_a_read_only_measurement() {
+    let mut s = grid_block_session();
+    let request = json!({"body":"Base"});
+    assert!(s.execute("voxel.weave_report", &request).is_err());
+    run(&mut s, "structure.network", json!({"body":"Base","pattern":"Grid","profile":"Cylinder","columns":8,"rows":4,"pitch":4,"thickness":0.8}));
+    let before = s.doc.features.len();
+    let result = run(&mut s, "voxel.weave_report", request);
+    assert_eq!(before, s.doc.features.len());
+    assert!(result["material_mm3"].as_f64().unwrap() > 0.);
+    assert!(result["reference_mm3"].as_f64().unwrap() > 0.);
+    assert!(result["profile_z_percent"].as_array().unwrap().len() > 2);
+}
+
+#[test]
+fn yarn_network_imports_gitterburg_paths_and_rejects_bad_ids() {
+    let mut s = grid_block_session();
+    let mut graph = json!({
+        "schema":"Gitterburg.Weave/1","units":"mm","index_base":1,
+        "nodes":[[-2,0,-1],[0,0,1],[2,0,-1]],"elements":[[1,2],[2,3]],
+        "section":{"section":"Circle","width":1.1,"depth":1.5,"top":100,"joint":0,"hollow":false,"wall":0.5},
+        "design":{}
+    });
+    let create = |g: &serde_json::Value| json!({"body":"Base","pattern":"Gitterburg.Weave/1","pitch":6,"thickness":1,"weave_json":g.to_string()});
+    run(&mut s, "structure.network", create(&graph));
+    let state = s.model.state();
+    let volume = state.body("Base").unwrap().voxel.as_ref().unwrap();
+    assert!(volume.sample([4., 4., 5.]) > 0.);
+    assert!(volume.sample([4., 4., 3.]) < 0.);
+    let data = serde_json::to_value(&s.doc).unwrap();
+    let restored: solidcraft_doc::Document = serde_json::from_value(data).unwrap();
+    let loaded = crate::session_new(restored);
+    assert_eq!(loaded.model.state().body("Base").unwrap().voxel.as_ref().unwrap().grid().3, volume.grid().3);
+    graph["design"] = json!({"tips":[100,100],"limits":[0.1,3.0],"thickness":{"curves":{"Z":{
+        "enabled":true,"method":"Linear","rows":[[0,1],[100,2]]}}}});
+    let mut wider = grid_block_session();
+    run(&mut wider, "structure.network", create(&graph));
+    assert!(wider.model.state().body("Base").unwrap().voxel.as_ref().unwrap().sample([4., 4.8, 5.]) > 0.);
+    graph["design"]["limits"] = json!([3., 1.]);
+    assert!(s.execute("structure.network", &create(&graph)).is_err());
+    graph["design"] = json!({});
+    graph["elements"][0][0] = json!(0);
+    assert!(s.execute("structure.network", &create(&graph)).is_err());
+    graph["elements"][0][0] = json!(1);
+    graph["units"] = json!("in");
+    assert!(s.execute("structure.network", &create(&graph)).is_err());
+    assert_eq!(s.doc.features.len(), 2);
+}
+
+#[test]
+fn yarn_network_history_preserves_modifiers() {
+    let mut s = grid_block_session();
+    let create = |profile: &str| json!({"body":"Base","profile":profile,"columns":8,"rows":4,"pitch":4,"thickness":0.65,"pattern":"Woven"});
+    let mut params = create("Cylinder");
+    params["name"] = json!("Carrier");
+    run(&mut s, "structure.network", params);
+    let values = |s: &Session| s.model.state().body("Base").unwrap().voxel.as_ref().unwrap().grid().3.to_vec();
+    let base = values(&s);
+    run(&mut s, "structure.tune", json!({"name":"Grade","body":"Base","pattern":"Density","level":42,"pitch":4,"thickness":1}));
+    let graded = values(&s);
+    assert_ne!(base, graded);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(values(&s), base);
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(values(&s), graded);
+    run(&mut s, "timeline.redefine", json!({"feature":"Carrier","command":"structure.network","params":create("Hyperboloid")}));
+    assert_ne!(values(&s), graded);
+    let data = serde_json::to_value(&s.doc).unwrap();
+    let restored: solidcraft_doc::Document = serde_json::from_value(data).unwrap();
+    assert!(
+        matches!(&restored.find_feature("Carrier").unwrap().kind,solidcraft_doc::FeatureKind::Structure{profile,columns:8,rows:4,..} if profile=="Hyperboloid")
+    );
+    assert!(restored.find_feature("Grade").is_some());
+    let before = values(&s);
+    assert!(s.execute("structure.tune", &json!({"body":"Base","pattern":"Divisions","columns":65535,"pitch":4,"thickness":1})).is_err());
+    assert_eq!(values(&s), before);
+}

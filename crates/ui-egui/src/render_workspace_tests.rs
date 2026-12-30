@@ -6316,7 +6316,8 @@ fn render_pick_choice_stays_in_render_and_modelling_keeps_picking_faces() {
             }
         };
         check(&h, false, false);
-        h.step(&json!({"widget":"Faces"})).unwrap();
+        // By handle: the selection strip over the view has a Faces button too.
+        h.step(&json!({"click":{"handle":"menu:selection_filter:faces"}})).unwrap();
         for (label, body, component) in [(COMPONENT, false, true), (BODY, true, false), (BODY, false, false)] {
             h.step(&json!({"widget":label})).unwrap();
             check(&h, body, component);

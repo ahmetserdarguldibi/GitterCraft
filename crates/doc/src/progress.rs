@@ -34,8 +34,20 @@ pub struct Progress {
     partial_wanted: AtomicBool,
     /// The latest such model and when it was offered.
     partial: std::sync::Mutex<(Option<Partial>, Option<web_time::Instant>)>,
+    /// The structures a quick preview wants coarse ([`Progress::want_draft`]).
+    draft: std::sync::Mutex<Option<Draft>>,
+    /// The watched evaluation built such a structure coarse.
+    drafted: AtomicBool,
+    lines: std::sync::Mutex<Option<Vec<[cad_values::Vec3; 2]>>>,
     /// Over the kernel work of the watched evaluation ([`watch`]): stopped on Cancel.
     stop: solidcraft_kernel::Stop,
+}
+
+/// The features a draft is wanted of: the one being edited, and those added from an id on.
+#[derive(Clone, Copy, Debug)]
+pub struct Draft {
+    pub edited: Option<u64>,
+    pub added_from: u64,
 }
 
 /// The model as far as an evaluation has built it, placed in the world as the design places it.
@@ -64,6 +76,9 @@ impl Default for Progress {
             importer_since: std::sync::Mutex::new(None),
             partial_wanted: AtomicBool::new(false),
             partial: std::sync::Mutex::new((None, None)),
+            draft: std::sync::Mutex::new(None),
+            drafted: AtomicBool::new(false),
+            lines: std::sync::Mutex::new(None),
             stop: solidcraft_kernel::Stop::new(),
         }
     }
@@ -79,6 +94,35 @@ impl Progress {
     }
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
+    }
+    /// Build the structures of these features on a coarse grid, for a quick look; `None` builds
+    /// them as the design says. A draft has its own fingerprint, so no other evaluation takes it.
+    pub fn want_draft(&self, draft: Option<Draft>) {
+        if let Ok(mut wanted) = self.draft.lock() {
+            *wanted = draft;
+        }
+        self.drafted.store(false, Ordering::Relaxed);
+    }
+    /// Request only the yarn paths from the watched network preview.
+    pub fn request_lines(&self) {
+        if let Ok(mut lines) = self.lines.lock() {
+            *lines = Some(Vec::new());
+        }
+    }
+    pub(crate) fn wants_lines(&self) -> bool {
+        self.lines.lock().is_ok_and(|lines| lines.is_some())
+    }
+    pub(crate) fn set_lines(&self, paths: Vec<[cad_values::Vec3; 2]>) {
+        if let Ok(mut lines) = self.lines.lock() {
+            *lines = Some(paths);
+        }
+    }
+    pub fn take_lines(&self) -> Option<Vec<[cad_values::Vec3; 2]>> {
+        self.lines.lock().ok()?.take()
+    }
+    /// Whether the watcher received a coarse structure.
+    pub fn drafted(&self) -> bool {
+        self.drafted.load(Ordering::Relaxed)
     }
     /// Make the watched evaluation wait before feature `index` until it is cancelled: tests
     /// use it to act while a load is certainly still running, whatever the machine's speed.
@@ -218,6 +262,25 @@ pub fn current() -> Option<Arc<Progress>> {
 /// have been cut short: it is not kept.
 pub fn cancelled() -> bool {
     CURRENT.with(|c| c.borrow().as_ref().is_some_and(|cur| cur.progress.is_cancelled()))
+}
+
+/// Whether the watcher of this thread wants `feature` as a draft ([`Progress::want_draft`]).
+pub(crate) fn drafts(feature: u64) -> bool {
+    CURRENT.with(|c| {
+        c.borrow().as_ref().is_some_and(|cur| {
+            let wanted = cur.progress.draft.lock().ok().and_then(|draft| *draft);
+            wanted.is_some_and(|draft| draft.edited == Some(feature) || feature >= draft.added_from)
+        })
+    })
+}
+
+/// Tell the watcher that a structure is built as a draft.
+pub(crate) fn drafted() {
+    CURRENT.with(|c| {
+        if let Some(cur) = c.borrow().as_ref() {
+            cur.progress.drafted.store(true, Ordering::Relaxed);
+        }
+    });
 }
 
 /// Entered at the start of an evaluation; the guard leaves it.

@@ -14,6 +14,16 @@ pub(super) const HANDLE: &str = "sc_form_handle";
 pub(super) const FIXED_LABEL: &str = "sc_fixed_label_width";
 pub(super) const GROW_LABEL: &str = "sc_grow_label_column";
 const LABEL_TOOLTIP: &str = "sc_row_label_tooltip";
+const LABEL_ICON: &str = "sc_row_label_icon";
+
+/// Decorate the form label without changing the editor's identity or its keyboard handling.
+pub fn row_label_icon(icon: &'static str) -> egui::UiStackInfo {
+    egui::UiStackInfo::default().with_tag_value(LABEL_ICON, icon)
+}
+
+pub(super) fn label_icon(ui: &Ui) -> Option<&'static str> {
+    ui.stack().iter().find_map(|node| node.tags().get_downcast::<&'static str>(LABEL_ICON)).copied()
+}
 
 /// A form whose card widens so its widest label fits (#10620). Each pass the form publishes,
 /// under `key`, the width its label column needs beyond the design's 1.6x cap; the card's
@@ -448,6 +458,15 @@ fn sized_row_body<R>(ui: &mut Ui, text: &str, height: f32, scrub: bool, control:
     if label_width > 0.0 {
         ui.scope_builder(egui::UiBuilder::new().max_rect(label_rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
             // Left aligned in the label column, as in the design.
+            if let Some(icon) = label_icon(ui)
+                && help.is_none()
+                && label_width > t.form_icon_size + t.space_4
+            {
+                ui.spacing_mut().item_spacing.x = t.space_4;
+                let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(t.form_icon_size), egui::Sense::hover());
+                super::icons::paint_icon(ui.painter(), rect, icon, f32::from(t.icon.a()) / 255.0);
+                response.backing_on_hover_text(tooltip.as_deref().unwrap_or(&shown));
+            }
             if let Some(help) = &help {
                 ui.spacing_mut().item_spacing.x = t.space_4;
                 let width = (label_width - t.space_16 - t.space_4).max(0.0);

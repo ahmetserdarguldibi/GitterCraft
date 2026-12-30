@@ -105,6 +105,14 @@ pub(crate) fn cancelled() -> bool {
 /// written (on Unix it is created no more open than they are), so a private design is never
 /// readable by others part way through a save; failing to set them fails the write.
 fn write_synced(path: &Path, bytes: &[u8], report: bool, like: Option<&fs::Permissions>) -> std::io::Result<fs::File> {
+    write_generated(path, like, |f| write_chunks(f, bytes, report, Destination::NewFile))
+}
+
+fn write_generated(
+    path: &Path,
+    like: Option<&fs::Permissions>,
+    emit: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> std::io::Result<fs::File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -130,7 +138,7 @@ fn write_synced(path: &Path, bytes: &[u8], report: bool, like: Option<&fs::Permi
         });
         #[cfg(not(unix))]
         let kept = Ok(());
-        kept.and_then(|_| write_chunks(&mut f, bytes, report, Destination::NewFile)).and_then(|_| flush(&f)).map(|()| f)
+        kept.and_then(|_| emit(&mut f)).and_then(|_| flush(&f)).map(|()| f)
     };
     if written.is_err() {
         let _ = fs::remove_file(path);
@@ -475,6 +483,37 @@ fn write_steps(path: &Path, bytes: &[u8], backup: bool, stop: Option<Step>, writ
     if is_document_portal(path) {
         return write_in_place(path, bytes, true).map(|file| written(&file));
     }
+    generated_steps(path, backup, stop, written, |f| write_chunks(f, bytes, true, Destination::NewFile))
+}
+
+/// Stream to a disposable sibling. Virtual destinations require a complete image.
+pub(crate) fn export_stream(
+    path: &Path,
+    image: impl FnOnce() -> std::io::Result<Vec<u8>>,
+    emit: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    if cfg!(target_arch = "wasm32") {
+        return write_atomic(path, &image()?, false);
+    }
+    crate::vfs::check_not_read_only(&path.to_string_lossy())?;
+    atomic_write_path(path)
+        .and_then(|target| {
+            if is_document_portal(&target) {
+                write_in_place(&target, &image()?, true).map(drop)
+            } else {
+                generated_steps(&target, false, None, |_| {}, emit)
+            }
+        })
+        .map_err(|e| explain_denied(e, path))
+}
+
+fn generated_steps(
+    path: &Path,
+    backup: bool,
+    stop: Option<Step>,
+    written: impl FnOnce(&fs::File),
+    emit: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let permissions = fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.permissions());
     // Windows never replaces a read-only file (Unix does). Refused before anything is written, so
     // the backup is not refreshed (or made read-only) by a save that can't go through.
@@ -482,9 +521,7 @@ fn write_steps(path: &Path, bytes: &[u8], backup: bool, stop: Option<Step>, writ
         return Err(explain_refusal(std::io::Error::from_raw_os_error(5), true, true));
     }
     let tmp = temp_beside(path, "new");
-    if let Err(e) =
-        write_synced(&tmp, bytes, true, permissions.as_ref()).map(|file| written(&file)).and_then(|_| keep_permissions(&permissions, &tmp))
-    {
+    if let Err(e) = write_generated(&tmp, permissions.as_ref(), emit).map(|file| written(&file)).and_then(|_| keep_permissions(&permissions, &tmp)) {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }

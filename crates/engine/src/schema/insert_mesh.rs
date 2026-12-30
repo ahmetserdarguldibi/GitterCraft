@@ -121,7 +121,10 @@ fn unit_names() -> String {
 pub struct InsertMeshKeys {
     // Optional in the type and required in the schema (`path_required`): left out, the handler
     // refuses it with its own message.
-    /// The file to insert: `.3mf`, `.stl`, `.obj`, `.ply` (with faces), `.glb`, `.gltf`, or
+    /// Optional suffix of a point/face pair within an NPZ atlas, for example "0" or "Arm.l".
+    #[serde(default)]
+    pub atlas_member: Option<String>,
+    /// The file to insert: `.npz`, `.3mf`, `.stl`, `.obj`, `.ply` (with faces), `.glb`, `.gltf`, or
     /// OpenUSD's `.usd`, `.usda`, `.usdc` or `.usdz` (any case), not blank and fewer than 4096 UTF-8 bytes. Any other kind of file is refused. Its
     /// meshes join the design as mesh bodies in a new component, placed in the active component.
     #[serde(default, deserialize_with = "path_key", skip_serializing_if = "Option::is_none")]
@@ -212,7 +215,7 @@ fn leave_unread(value: &mut Value) {
     };
     if !solidcraft_io::is_mesh_path(&path) && !solidcraft_io::is_ply_path(&path) {
         // Refused for its kind before anything else is read.
-        for key in ["name", "up", "names", "folder", "units", "origin", "crease_angle_degrees", "geometry"] {
+        for key in ["atlas_member", "name", "up", "names", "folder", "units", "origin", "crease_angle_degrees", "geometry"] {
             keys.remove(key);
         }
         return;

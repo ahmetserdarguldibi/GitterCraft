@@ -128,6 +128,7 @@ pub(crate) mod free_occurrences {
     #[path = "free_occurrences_tests.rs"]
     mod tests;
 }
+mod gear_train_tests;
 mod gears_tests;
 mod generator_tests;
 #[path = "."]

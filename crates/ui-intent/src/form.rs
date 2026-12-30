@@ -13,6 +13,8 @@ pub struct Field<'a> {
     pub id: &'a str,
     pub element: Element<'a>,
     pub help: Option<&'a str>,
+    /// Optional illustration next to the label. The label remains the accessible name.
+    pub label_icon: Option<&'static str>,
     pub enabled: bool,
     pub target: Option<&'a str>,
     /// The geometry picks this control shows, by their labels (Extent Type shows To Object). The
@@ -127,7 +129,7 @@ impl<'a> Field<'a> {
         Self::new(id, Element::Content(value))
     }
     fn new(id: &'a str, element: Element<'a>) -> Self {
-        Self { id, element, enabled: true, help: None, target: None, reveals: &[] }
+        Self { id, element, enabled: true, help: None, label_icon: None, target: None, reveals: &[] }
     }
     /// The geometry picks this control shows (see [`Field::reveals`]).
     pub fn reveals(mut self, picks: &'a [&'a str]) -> Self {

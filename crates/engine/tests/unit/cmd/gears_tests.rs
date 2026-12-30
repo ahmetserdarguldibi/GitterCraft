@@ -577,3 +577,77 @@ fn an_origin_on_a_tooth_outline_point_is_not_moved_to_another_outline() {
     run(&mut s, "gear.edit", json!({"component": g["component"], "face_width": 12}));
     assert_ne!(snap(&s), before);
 }
+
+/// Each named kind is `gear.insert` with that kind's values filled in; a value the call gives wins.
+#[test]
+fn the_named_kinds_fill_in_what_makes_them() {
+    let mut s = crate::session();
+    for (id, extra, internal, helix, double) in [
+        ("gear.spur", json!({}), false, 0.0, false),
+        ("gear.helical", json!({}), false, 20.0, false),
+        ("gear.helical", json!({"helix_angle": -15}), false, -15.0, false),
+        ("gear.herringbone", json!({}), false, 20.0, true),
+        ("gear.ring", json!({}), true, 0.0, false),
+    ] {
+        let mut p = json!({"module": 2, "teeth": 30, "face_width": 8});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let made = run(&mut s, id, p)["component"].as_u64().unwrap();
+        let g = &s.doc.gears[&made];
+        assert_eq!((g.internal, g.helix_angle, g.double_helical), (internal, helix, double), "{id}");
+    }
+}
+
+#[test]
+fn legacy_normal_module_input() {
+    let mut s = crate::session();
+    let made = run(&mut s, "gear.insert", json!({"rustgear":true,"teeth":18,"module":2.,"helix_angle":20.,"face_width":6.,"flank_points":4}));
+    assert!((made["pitch_diameter"].as_f64().unwrap() - 36. / 20_f64.to_radians().cos()).abs() < 1e-8);
+}
+
+#[test]
+fn kraftburg_normal_module_and_project_round_trip() {
+    let mut s = crate::session();
+    let made = run(&mut s, "gear.insert", json!({"kraftburg":true,"teeth":18,"module":2.,"helix_angle":20.,"face_width":6.,"flank_points":4}));
+    assert!((made["pitch_diameter"].as_f64().unwrap() - 36. / 20_f64.to_radians().cos()).abs() < 1e-8);
+    let data = run(&mut s, "gear.export", json!({"component":made["component"]}));
+    let mut dest = crate::session();
+    let inserted = run(&mut dest, "gear.project", json!({"project":data["project"],"link":"a.kraftburg"}));
+    let mut edited: Value = serde_json::from_str(data["project"].as_str().unwrap()).unwrap();
+    edited["mechanism"]["gears"][0]["face_width"] = json!(7.);
+    let updated = run(&mut dest, "gear.project", json!({"project":edited.to_string(),"link":"a.kraftburg","update":true}));
+    assert_eq!(updated["components"], inserted["components"]);
+    let record = dest.doc.gears.values().next().unwrap();
+    assert!(record.kraftburg && record.face_width == 7.);
+    let before = dest.doc.gears.clone();
+    assert!(dest.execute("gear.project", &json!({"project":"{}","update":true,"link":"a.kraftburg"})).is_err());
+    assert_eq!(before, dest.doc.gears);
+}
+
+#[test]
+fn kraftburg_synthesizes_and_places_a_reducer() {
+    let mut s = crate::session();
+    let options = run(&mut s, "gear.design", json!({"input_rpm":1500.,"output_rpm":750.,"power_w":120.,"module":2.}));
+    assert!(options[0]["report"]["bending"].is_number());
+    let made = run(&mut s, "gear.project", json!({"assembly":true,"project":options[0]["project"]}));
+    assert!(made["components"].as_array().unwrap().len() >= 2);
+    let back = run(&mut s, "gear.export", json!({}));
+    assert_eq!(made["report"]["teeth"], back["report"]["teeth"]);
+}
+
+#[test]
+fn kraftburg_imports_the_rack_as_step_and_keeps_its_source() {
+    let mut s = crate::session();
+    let options = run(&mut s, "gear.design", json!({"input_rpm":1500.,"output_rpm":1500.,"power_w":100.,"module":2.,"drive":"rack"}));
+    let project = options[0]["project"].clone();
+    assert_eq!(options[0]["report"]["rack"], true);
+    let made = run(&mut s, "gear.project", json!({"project":project}));
+    assert!(!made["components"].as_array().unwrap().is_empty());
+    assert_eq!(run(&mut s, "gear.export", json!({}))["project"], project);
+}
+
+#[test]
+fn kraftburg_refuses_a_reducer_outside_the_envelope() {
+    let mut s = crate::session();
+    assert!(s.execute("gear.design", &json!({"input_rpm":1500.,"output_rpm":750.,"power_w":120.,"module":2.,"max_mm":[1.,1.,1.]})).is_err());
+    assert!(s.doc.gears.is_empty());
+}

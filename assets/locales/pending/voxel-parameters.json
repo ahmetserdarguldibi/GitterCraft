@@ -1,0 +1,29 @@
+{
+  "ar": {
+    "ui.material.parameters": "معاملات"
+  },
+  "de": {
+    "ui.material.parameters": "Parameter"
+  },
+  "en": {
+    "ui.material.parameters": "Parameters"
+  },
+  "he": {
+    "ui.material.parameters": "פרמטרים"
+  },
+  "ja": {
+    "ui.material.parameters": "パラメータ"
+  },
+  "ko": {
+    "ui.material.parameters": "매개변수"
+  },
+  "tr": {
+    "ui.material.parameters": "Parametreler"
+  },
+  "vi": {
+    "ui.material.parameters": "Tham số"
+  },
+  "zh": {
+    "ui.material.parameters": "参数"
+  }
+}

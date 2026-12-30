@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+[workspace.dependencies]
+gear-geometry = { path = "crates/gear-geometry" }
+gear-core = { path = "crates/gear-core" }
+gear-cad = { path = "crates/gear-cad" }
+gear-analysis = { path = "crates/gear-analysis" }
+gear-synth = { path = "crates/gear-synth" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+base64 = "0.23"

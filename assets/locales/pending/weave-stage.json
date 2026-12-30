@@ -1,0 +1,38 @@
+{
+  "ar": {
+    "ui.weave.lines": "خطوط",
+    "ui.weave.stage": "مرحلة"
+  },
+  "de": {
+    "ui.weave.lines": "Linien",
+    "ui.weave.stage": "Schritt"
+  },
+  "en": {
+    "ui.weave.lines": "Lines",
+    "ui.weave.stage": "Stage"
+  },
+  "he": {
+    "ui.weave.lines": "קווים",
+    "ui.weave.stage": "שלב"
+  },
+  "ja": {
+    "ui.weave.lines": "線",
+    "ui.weave.stage": "段階"
+  },
+  "ko": {
+    "ui.weave.lines": "선",
+    "ui.weave.stage": "단계"
+  },
+  "tr": {
+    "ui.weave.lines": "Çizgiler",
+    "ui.weave.stage": "Aşama"
+  },
+  "vi": {
+    "ui.weave.lines": "Đường",
+    "ui.weave.stage": "Bước"
+  },
+  "zh": {
+    "ui.weave.lines": "线条",
+    "ui.weave.stage": "阶段"
+  }
+}

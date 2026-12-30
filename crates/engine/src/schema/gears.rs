@@ -8,8 +8,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct GearInsertParams {
+    /// Geometry level: simplified, standard or detailed. Edits inherit the saved level.
+    #[serde(default)]
+    pub detail: Option<String>,
     /// Module in millimetres: pitch diameter divided by tooth count. Above 0.
     pub module: f64,
+    /// Use Kraftburg normal module and normal pressure angle.
+    #[serde(default)]
+    #[serde(alias = "rustgear")]
+    pub kraftburg: Option<bool>,
     /// Number of teeth, 6 to 1000.
     pub teeth: u32,
     /// Pressure angle in degrees, above 0 and at most 35 (default 20).
@@ -64,8 +71,15 @@ pub struct GearInsertParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct GearEditParams {
+    /// Geometry level: simplified, standard or detailed. Edits inherit the saved level.
+    #[serde(default)]
+    pub detail: Option<String>,
     /// The gear's component, by id or name.
     pub component: serde_json::Value,
+    /// Use Kraftburg normal module and normal pressure angle.
+    #[serde(default)]
+    #[serde(alias = "rustgear")]
+    pub kraftburg: Option<bool>,
     /// New module in millimetres.
     #[serde(default)]
     pub module: Option<f64>,

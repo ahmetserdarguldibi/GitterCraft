@@ -722,6 +722,28 @@ pub fn button_icon_side(labels: bool) -> f32 {
     if labels { 28.0 } else { 32.0 }
 }
 
+/// A fixed command outside the panel overflow, with the ribbon's full-colour artwork.
+pub fn icon_command(ui: &mut egui::Ui, rect: Rect, id: &str, icon: &str, caption: &str, name: &str, accent: TabAccent) -> egui::Response {
+    let t = Tokens::get();
+    let response = ui.interact(rect, ui.scope_id().with(("cmd", id)), Sense::click());
+    let painter = ui.painter_at(rect);
+    let active = response.is_pointer_button_down_on() || response.has_focus();
+    let fill = if active {
+        accent.soft
+    } else if response.hovered() {
+        t.hover
+    } else {
+        t.overlay
+    };
+    let border = if active || response.hovered() { accent.color } else { t.border };
+    painter.rect(rect, t.radius_sm, fill, t.control_border_stroke(border), egui::StrokeKind::Inside);
+    let artwork = Rect::from_center_size(pos2(rect.center().x, rect.top() + 17.0), egui::Vec2::splat(button_icon_side(true)));
+    crate::tint::icon(&painter, artwork, icon, if ui.is_enabled() { 1.0 } else { 0.35 });
+    painter.text(pos2(rect.center().x, rect.bottom() - 11.0), egui::Align2::CENTER_CENTER, caption, FontId::proportional(t.font_caption), t.text);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name));
+    response.backing_on_hover_text(name)
+}
+
 /// Draws the groups in `rect`, fitting them to its width. Overflow groups are shared menu
 /// definitions; `more_items` may provide entries in place of each group's default commands.
 pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_items: &mut dyn FnMut(usize) -> Option<Vec<crate::Item>>) -> Out {
@@ -1254,7 +1276,7 @@ pub fn tabs(ui: &mut egui::Ui, row_data: &Tabs, row: Rect) -> TabsOut {
         d.insert_temp(id, state);
         changed
     });
-    let end = if row_data.search_width > 0.0 { search.left() - 6.0 } else { row.right() - inset };
+    let end = if row_data.search_width > 0.0 || !row_data.buttons.is_empty() { search.left() - 6.0 } else { row.right() - inset };
     let span = Rect::from_min_max(row.left_top() + vec2(inset, 0.0), pos2(end.max(row.left() + inset), row.bottom()));
     ui.scope_builder(egui::UiBuilder::new().max_rect(span), |ui| {
         ui.set_clip_rect(span);

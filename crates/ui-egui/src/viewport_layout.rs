@@ -435,7 +435,8 @@ fn host_framing_room(cam: Camera, bounds: &Aabb3, layout: &Layout, usable: &crat
         }
         None => layout.middle.center(),
     };
-    let clearance = solidcraft_theme::Tokens::get().space_8;
+    // Leave the entire pick radius outside the model clear of navigation buttons.
+    let clearance = crate::viewport::FILTER_PICK_REACH + solidcraft_theme::Tokens::get().space_4;
     // A largest movable footprint can sit beside the navigation bar and jump
     // sides as the window changes size. Keep the panel-only centre and shrink
     // the footprint, including its clearance, around the floating controls.

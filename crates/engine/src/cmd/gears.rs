@@ -25,13 +25,63 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&EDIT_CONTRACT)
         .output(output_schema_for::<InsertedGear>)
         .params("component: id|name of an inserted gear; module?, teeth?, pressure_angle?, face_width?, profile_shift?, backlash?, flank_points?, clearance?, backlash_direction?, internal?, rim_thickness?, bore_diameter?, bore_offset?, helix_angle?, double_helical? (the values given replace the saved ones) → rebuilds the teeth in place; component, occurrence, name, diameters"),
+    CommandSpec::new("gear.helical", "Helical Gear", crate::checked!("gear.helical", insert_helical))
+        .at("GEAR", "CREATE")
+        .icon("gear")
+        .contract(&INSERT_CONTRACT)
+        .output(output_schema_for::<InsertedGear>)
+        .params("gear.insert with helix_angle 20 deg unless given; the same parameters and reply"),
+    CommandSpec::new("gear.herringbone", "Herringbone Gear", crate::checked!("gear.herringbone", insert_herringbone))
+        .at("GEAR", "CREATE")
+        .icon("gear")
+        .contract(&INSERT_CONTRACT)
+        .output(output_schema_for::<InsertedGear>)
+        .params("gear.insert with helix_angle 20 deg and double_helical true unless given; the same parameters and reply"),
     CommandSpec::new("gear.insert", "Insert Gear", crate::checked!("gear.insert", insert_atomic))
         .at("SOLID", "INSERT")
         .icon("gear")
         .contract(&INSERT_CONTRACT)
         .output(output_schema_for::<InsertedGear>)
         .params("module (mm), teeth (6..1000), pressure_angle? (deg, default 20), face_width? (mm), profile_shift?, backlash? (mm), flank_points? (2..64, default 8: the profile accuracy), clearance? (0..0.6 of the module, default 0.25: how far the roots lie below the dedendum line), backlash_direction? (thinner, the default: the backlash comes off the teeth; thicker: it is added, for a mate that carries the clearance), internal? (bool: a ring with its teeth inward; no profile shift), rim_thickness? (mm, internal only, default 2 × module), bore_diameter? (mm, external only: an axle hole), bore_offset? (mm: the hole's centre along +X), helix_angle? (deg, -45..45, default 0: teeth twisted over the face width, positive right-hand), double_helical? (bool, external only: two mirrored halves), name? → component, occurrence, name, pitch/base/tip/root diameters"),
+    CommandSpec::new("gear.ring", "Ring Gear", crate::checked!("gear.ring", insert_ring))
+        .at("GEAR", "CREATE")
+        .icon("gear")
+        .contract(&INSERT_CONTRACT)
+        .output(output_schema_for::<InsertedGear>)
+        .params("gear.insert with internal true unless given: a ring with its teeth inward; the same parameters and reply"),
+    CommandSpec::new("gear.spur", "Spur Gear", crate::checked!("gear.spur", insert_atomic))
+        .at("GEAR", "CREATE")
+        .icon("gear")
+        .contract(&INSERT_CONTRACT)
+        .output(output_schema_for::<InsertedGear>)
+        .params("gear.insert under the name of its default kind, an external gear with straight teeth; the same parameters and reply"),
 ];
+
+/// `gear.insert` with the values that make one kind of gear filled in where the call leaves them out.
+fn insert_kind(s: &mut Session, p: &Value, kind: &[(&str, Value)]) -> Result<Value> {
+    let mut p = p.clone();
+    if let Some(values) = p.as_object_mut() {
+        for (key, value) in kind {
+            let slot = values.entry(*key).or_insert(Value::Null);
+            if slot.is_null() {
+                *slot = value.clone();
+            }
+        }
+    }
+    insert_atomic(s, &p)
+}
+
+fn insert_helical(s: &mut Session, p: &Value) -> Result<Value> {
+    insert_kind(s, p, &[("helix_angle", json!(20))])
+}
+
+fn insert_herringbone(s: &mut Session, p: &Value) -> Result<Value> {
+    insert_kind(s, p, &[("helix_angle", json!(20)), ("double_helical", json!(true))])
+}
+
+fn insert_ring(s: &mut Session, p: &Value) -> Result<Value> {
+    insert_kind(s, p, &[("internal", json!(true))])
+}
 
 /// A number parameter that may be left out; one that is present but not a usable number is refused.
 fn optional(p: &Value, k: &str, cmd: &str) -> Result<Option<f64>> {
@@ -91,6 +141,9 @@ fn spec(p: &Value, cmd: &str) -> Result<(GearSpec, Extent)> {
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err(bad(cmd, "`internal` must be true or false")),
     };
+    if p.get("kraftburg").or_else(|| p.get("rustgear")).and_then(Value::as_bool) == Some(true) {
+        g.normal_helix = Some(optional(p, "helix_angle", cmd)?.unwrap_or_default().to_radians());
+    }
     let width = optional(p, "face_width", cmd)?.unwrap_or(module * 10.0);
     if !(width > 0.0) {
         return Err(bad(cmd, "`face_width` must be above 0"));
@@ -169,6 +222,25 @@ fn sketch_profile(s: &mut Session, g: &GearSpec, teeth: bool, circle: Option<(f6
         for q in &points {
             ids.push(sk.add_point(Vec2::new(q[0], q[1]), None).map_err(|e| bad(cmd, e.to_string()))?);
         }
+        if teeth && let Some(geometry) = g.geometry() {
+            let mut start = 0;
+            for section in gear_bridge::sections(geometry, g.internal, g.flank_points, if g.thicker { -g.backlash } else { g.backlash }) {
+                let end = start + section.len() - 1;
+                let mut pts = ids.get(start..end).ok_or_else(|| bad(cmd, "Invalid Kraftburg curve"))?.to_vec();
+                pts.push(*ids.get(end).or_else(|| ids.first()).ok_or_else(|| bad(cmd, "Empty profile"))?);
+                match pts.as_slice() {
+                    [a, b] => {
+                        sk.add_line_pts(*a, *b, None).map_err(|e| bad(cmd, e.to_string()))?;
+                    }
+                    _ => {
+                        let kind = CurveKind::Spline { pts, control: false, degree: 3, periodic: false, nurbs: None, handles: Vec::new() };
+                        sk.add_curve(kind, None).map_err(|e| bad(cmd, e.to_string()))?;
+                    }
+                }
+                start = end;
+            }
+            return Ok(());
+        }
         let chunks: Vec<&[usize]> = ids.chunks(flank).collect();
         for (i, chunk) in chunks.iter().enumerate() {
             let kind = CurveKind::Spline { pts: chunk.to_vec(), control: false, degree: 3, periodic: false, nurbs: None, handles: Vec::new() };
@@ -220,16 +292,22 @@ fn solidify(s: &mut Session, g: &GearSpec, e: &Extent, profile: u64, operation: 
 /// The gear's teeth as sketch and extrusion in the active component. An external gear is its tooth
 /// outline, with an axle hole cut through it. An internal gear is the ring's disc with the tooth
 /// outline cut through it. Helical teeth are a twisted sweep in place of the extrusion.
-fn build(s: &mut Session, g: &GearSpec, e: &Extent, cmd: &str) -> Result<()> {
+fn build(s: &mut Session, g: &GearSpec, e: &Extent, cmd: &str, level: &str) -> Result<()> {
+    let mut profile = *g;
+    if level == "detailed" {
+        profile.flank_points = profile.flank_points.max(24);
+    }
+    let g = &profile;
+    let simple = level == "simplified";
     let straight = Extent { helix: 0.0, double: false, ..*e };
     if g.internal {
         let disc = sketch_profile(s, g, false, Some((g.root_radius() + e.rim, 0.0)), cmd)?;
         solidify(s, g, &straight, disc, "new", cmd)?;
-        let teeth = sketch_profile(s, g, true, None, cmd)?;
-        solidify(s, g, e, teeth, "cut", cmd)?;
+        let teeth = sketch_profile(s, g, !simple, simple.then(|| (g.tip_radius(), 0.0)), cmd)?;
+        solidify(s, g, if simple { &straight } else { e }, teeth, "cut", cmd)?;
     } else {
-        let teeth = sketch_profile(s, g, true, None, cmd)?;
-        solidify(s, g, e, teeth, "new", cmd)?;
+        let teeth = sketch_profile(s, g, !simple, simple.then(|| (g.tip_radius(), 0.0)), cmd)?;
+        solidify(s, g, if simple { &straight } else { e }, teeth, "new", cmd)?;
         if e.bore > 0.0 {
             let hole = sketch_profile(s, g, false, Some((e.bore / 2.0, e.bore_offset)), cmd)?;
             solidify(s, g, &straight, hole, "cut", cmd)?;
@@ -240,6 +318,7 @@ fn build(s: &mut Session, g: &GearSpec, e: &Extent, cmd: &str) -> Result<()> {
 
 fn record(g: &GearSpec, e: &Extent) -> SpurGear {
     SpurGear {
+        kraftburg: g.normal_helix.is_some(),
         module: g.module,
         teeth: g.teeth,
         pressure_angle: g.pressure_angle.to_degrees(),
@@ -294,7 +373,9 @@ fn insert(s: &mut Session, p: &Value) -> Result<Value> {
     let active = s.active_component;
     let c = s.execute("component.create", &json!({"name": name, "grounded": false}))?;
     let (comp, occ) = (c["component"].as_u64().unwrap_or(0), c["occurrence"].as_u64().unwrap_or(0));
-    build(s, &g, &ext, cmd)?;
+    let level = super::parts::detail::read(s, p, None, cmd)?;
+    build(s, &g, &ext, cmd, level)?;
+    super::parts::detail::save(s, comp, level)?;
     s.doc_mut().gears.insert(comp, record(&g, &ext));
     s.execute("component.activate", &json!({"component": active}))?;
     reply(&g, comp, occ, name)
@@ -318,7 +399,7 @@ fn edit_atomic(s: &mut Session, p: &Value) -> Result<Value> {
 /// The command values a saved gear stands for.
 fn saved_values(was: &SpurGear) -> Value {
     json!({
-        "module": was.module, "teeth": was.teeth, "pressure_angle": was.pressure_angle, "face_width": was.face_width,
+        "kraftburg": was.kraftburg, "module": was.module, "teeth": was.teeth, "pressure_angle": was.pressure_angle, "face_width": was.face_width,
         "profile_shift": was.profile_shift, "backlash": was.backlash, "flank_points": was.flank_points,
         "internal": was.internal, "rim_thickness": was.rim_thickness, "bore_diameter": was.bore_diameter,
         "bore_offset": was.bore_offset, "helix_angle": was.helix_angle, "double_helical": was.double_helical,
@@ -329,11 +410,11 @@ fn saved_values(was: &SpurGear) -> Value {
 
 /// The kinds of feature building this gear makes, in timeline order: built in a throwaway copy of
 /// the session. A component whose features read differently holds something that is not the gear's.
-fn own_feature_kinds(s: &Session, g: &GearSpec, e: &Extent, cmd: &str) -> Result<Vec<&'static str>> {
+fn own_feature_kinds(s: &Session, level: &str, g: &GearSpec, e: &Extent, cmd: &str) -> Result<Vec<&'static str>> {
     let mut probe = s.scratch();
     let c = probe.execute("component.create", &json!({"name": "probe", "grounded": false}))?;
     let comp = c["component"].as_u64().unwrap_or(0);
-    build(&mut probe, g, e, cmd)?;
+    build(&mut probe, g, e, cmd, level)?;
     Ok(probe.doc.features.iter().filter(|f| f.component == comp).map(|f| f.kind.type_name()).collect())
 }
 
@@ -351,6 +432,7 @@ fn edit(s: &mut Session, p: &Value) -> Result<Value> {
     // The values given replace the saved ones.
     let mut merged = saved_values(&was);
     for k in [
+        "kraftburg",
         "module",
         "teeth",
         "pressure_angle",
@@ -367,7 +449,8 @@ fn edit(s: &mut Session, p: &Value) -> Result<Value> {
         "clearance",
         "backlash_direction",
     ] {
-        if let Some(v) = p.get(k).filter(|v| !v.is_null()) {
+        let value = if k == "kraftburg" { p.get(k).or_else(|| p.get("rustgear")) } else { p.get(k) };
+        if let Some(v) = value.filter(|v| !v.is_null()) {
             merged[k] = v.clone();
         }
     }
@@ -387,7 +470,9 @@ fn edit(s: &mut Session, p: &Value) -> Result<Value> {
     let (g, ext) = spec(&merged, cmd)?;
     outline(&g).map_err(|e| bad(cmd, e))?;
     // The values it already has are no edit: nothing is rebuilt and no undo step is made.
-    if record(&g, &ext) == was {
+    let level = super::parts::detail::read(s, p, Some(comp), cmd)?;
+    let prior = super::parts::detail::saved(s, comp);
+    if record(&g, &ext) == was && prior == level {
         let name = s.doc.components.iter().find(|c| c.id == comp).map(|c| c.name.clone()).unwrap_or_default();
         let occ = s.doc.occurrences.iter().find(|o| o.component == comp).map(|o| o.id).unwrap_or(0);
         return reply(&g, comp, occ, name);
@@ -399,7 +484,7 @@ fn edit(s: &mut Session, p: &Value) -> Result<Value> {
     // must be the kinds, in the order, that building the saved gear makes, and nothing outside the
     // component may build on them.
     let (was_g, was_ext) = spec(&saved_values(&was), cmd)?;
-    let expected = own_feature_kinds(s, &was_g, &was_ext, cmd)?;
+    let expected = own_feature_kinds(s, prior, &was_g, &was_ext, cmd)?;
     if own.iter().map(|(_, k)| *k).ne(expected.iter().copied()) {
         return Err(bad(cmd, "this gear's component holds features that are not the gear's own; edit it by hand, or insert a new gear"));
     }
@@ -424,7 +509,8 @@ fn edit(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let active = s.active_component;
     s.execute("component.activate", &json!({"component": comp}))?;
-    build(s, &g, &ext, cmd)?;
+    build(s, &g, &ext, cmd, level)?;
+    super::parts::detail::save(s, comp, level)?;
     let made: Vec<u64> = s.doc.features.iter().filter(|f| f.component == comp).map(|f| f.id).collect();
     let new_kinds = super::parts::feature_kinds(s, &made);
     s.doc_mut().restore_feature_configuration(held, &super::parts::same_kinds_map(&old_kinds, &new_kinds));

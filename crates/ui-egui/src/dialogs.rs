@@ -700,6 +700,8 @@ crate::dialog_descriptor::dialog_descriptors! {
             /// File › Export SDF Model… (`dialogs_sdf`).
             SdfExport(crate::dialogs_sdf::SdfExport),
             StepExport {
+                mesh_mode: usize,
+                tolerance: String,
                 named_selections: bool,
             },
             Package(crate::dialogs_package::Package),
@@ -735,6 +737,7 @@ crate::dialog_descriptor::dialog_descriptors! {
             TabSlot(crate::dialogs_tab_slot::TabSlot),
             /// Living Hinge (`dialogs_living_hinge`).
             LivingHinge(crate::dialogs_living_hinge::LivingHinge),
+            Structure(crate::dialogs_structures::Form),
             /// Cell Grid (`dialogs_cell_grid`).
             CellGrid(crate::dialogs_cell_grid::CellGrid),
             /// Rotate Member (`dialogs_rotate_member`).
@@ -752,6 +755,8 @@ crate::dialog_descriptor::dialog_descriptors! {
             /// Insert Part from the standard parts library (`dialogs_parts`).
             Part(crate::dialogs_parts::Pt),
             PartSize(crate::dialogs_part_size::Resize),
+            /// The Gear tab: shafts and the gear pairs between them (`dialogs_gear_train`).
+            GearTrain(crate::dialogs_gear_train::Train),
             /// Insert Pulley: a timing-belt pulley (`dialogs_pulley`).
             Pulley(crate::dialogs_pulley::Pulley),
             /// Insert from an ordering code: a data-only generator package (`dialogs_generator`).
@@ -1196,7 +1201,33 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
         let stop = (id == "joint.drive").then(|| crate::dialogs_assembly::drive_stop(&reply)).flatten();
         // Offset Curve's deviation from the true offset (#22414): what the command measured.
         let offset = (id == crate::dialogs_offset_curve::COMMAND).then(|| crate::dialogs_offset_curve::status(&reply)).flatten();
-        app.command_completed(&id, Ok(reply))?;
+        let reply = app.command_completed(&id, Ok(reply))?;
+        if id == "voxel.compression"
+            && let Some(force) = reply.get("reaction_n").and_then(Value::as_f64)
+        {
+            app.voxel_stress = crate::dialogs_structures::StressMap::from_result(app, &reply);
+            let force = if (0.001..1e7).contains(&force) { format!("{force:.5}") } else { format!("{force:.5e}") };
+            let summary = tr!(app, "ui.voxel.compression_result", force = &force);
+            let stress = reply.get("max_von_mises_mpa").and_then(Value::as_f64).unwrap_or_default();
+            let elements = reply.get("elements").and_then(Value::as_u64).unwrap_or_default();
+            app.set_localized_status(format!("{summary} · σᵥₘ {stress:.5} MPa · {elements} HEX8"), false);
+        }
+        if id == "voxel.print"
+            && let Some(process) = reply.get("process").and_then(Value::as_str)
+        {
+            let value = |k: &str| reply.get(k).and_then(Value::as_f64).unwrap_or_default();
+            let area = if process == "FDM" { "unsupported_mm2" } else { "peak_mm2" };
+            let symbol = if process == "FDM" { "ΔA" } else { "Amax" };
+            app.set_localized_status(
+                format!("{process} · N = {:.0} · V = {:.2} mm³ · {symbol} = {:.2} mm²", value("layers"), value("volume_mm3"), value(area)),
+                false,
+            );
+        }
+        if id == "voxel.rustmech"
+            && let Some(name) = reply.get("name").and_then(Value::as_str)
+        {
+            app.set_localized_status(format!("RustMech · {name}"), false);
+        }
         if let Some(why) = stop.or(offset) {
             app.set_status(why, false);
         }
@@ -1279,7 +1310,14 @@ fn display_quality(app: &SolveApp) -> solidcraft_engine::doc::display_quality::D
 /// a dialog with a live preview, several modelled threads at once, and a Section Stack, which
 /// fits a sketch for every plane of the stack (seconds on a large scan) and has no preview.
 fn computes_on_ok(d: &Dialog) -> bool {
-    d.previews() || (matches!(d.kind, Kind::Thread { .. }) && sels(d, 0).len() > 1) || matches!(d.kind, Kind::MeshSectionStack { .. })
+    d.previews()
+        || compression_dialog(d)
+        || (matches!(d.kind, Kind::Thread { .. }) && sels(d, 0).len() > 1)
+        || matches!(d.kind, Kind::MeshSectionStack { .. })
+}
+
+fn compression_dialog(d: &Dialog) -> bool {
+    matches!(&d.kind, Kind::Structure(form) if matches!(form.id, "voxel.weave_report" | "voxel.compression" | "voxel.compute" | "voxel.print" | "voxel.rustmech") || form.is_atlas_import())
 }
 
 /// Desktop feature dialogs evaluate the entire command and its dependent suffix once; so does
@@ -1289,7 +1327,7 @@ fn computes_on_ok(d: &Dialog) -> bool {
 /// were done; beside it, the window goes on and Cancel stops them.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn begin_applying(app: &SolveApp, d: &Dialog) -> Option<Applying> {
-    let wait = app.apply_off_thread?;
+    let wait = if compression_dialog(d) { std::time::Duration::ZERO } else { app.apply_off_thread? };
     if !computes_on_ok(d) && !matches!(d.kind, Kind::MeshReduce { .. } | Kind::MeshConvert { .. }) && d.editing.is_none() {
         return None;
     }
@@ -1638,6 +1676,14 @@ impl Dialog {
                 Kind::Revolve { angle: "360 deg".into(), operation: 0, axis: None },
                 vec![SelInput::new("Profile", PROFILES | PLANAR_FACES, true), SelInput::new("Axis", AXIS_PICKS, false)],
             ),
+            "solid.fillet" | "solid.chamfer"
+                if s.doc.modeling_mode == Some(solidcraft_engine::doc::ModelingMode::Voxel)
+                    || (s.doc.supports_voxels()
+                        && matches!(s.selection.as_slice(), [Sel::Body { name }] if s.model.state().body(name).is_some_and(|b| b.voxel.is_some()))) =>
+            {
+                let (kind, inputs) = crate::dialogs_structures::start(app, id)?;
+                Dialog::new(kind, inputs)
+            }
             "solid.fillet" => Dialog::new(fillet_kind(&fillet_radius_default(app), false), vec![SelInput::new("Edges", EDGES | FACES, true)]),
             "solid.chamfer" => Dialog::new(fillet_kind(&length_default(s, "1"), true), vec![SelInput::new("Edges", EDGES | FACES, true)]),
             "solid.vertex_chamfer" => {
@@ -1982,6 +2028,7 @@ impl Dialog {
                     .or_else(|| crate::dialogs_weld::start(app, id))
                     .or_else(|| crate::dialogs_dogbone::start(app, id))
                     .or_else(|| crate::dialogs_tab_slot::start(app, id))
+                    .or_else(|| crate::dialogs_structures::start(app, id))
                     .or_else(|| crate::dialogs_cell_grid::start(app, id))
                     .or_else(|| crate::dialogs_living_hinge::start(app, id))
                     .or_else(|| crate::dialogs_rotate_member::start(app, id))
@@ -1992,6 +2039,7 @@ impl Dialog {
                     .or_else(|| crate::dialogs_parts::start(app, id))
                     .or_else(|| crate::dialogs_part_size::start(app, id))
                     .or_else(|| crate::dialogs_gear::start(app, id))
+                    .or_else(|| crate::dialogs_gear_train::start(app, id))
                     .or_else(|| crate::dialogs_pulley::start(app, id))
                     .or_else(|| crate::dialogs_generator::start(app, id))
                     .or_else(|| crate::model_notes::start(app, id))
@@ -2551,6 +2599,7 @@ impl Dialog {
             Kind::SketchModify(k) => return k.previews(),
             Kind::Plastic(k) => return k.previews(),
             // Web previews run on the window thread: a helical gear's sweep can outlast a frame.
+            Kind::Structure(form) => return !cfg!(target_arch = "wasm32") && !compression_dialog(self) && !form.waiting_for_stroke(),
             Kind::Gear(g) => return !(cfg!(target_arch = "wasm32") && g.helix_angle != 0.0),
             Kind::Frame(_)
             | Kind::EndCap(_)
@@ -5077,6 +5126,7 @@ fn title(k: &Kind) -> &'static str {
         Kind::Weld(_) => "cmd.weld.create",
         Kind::Dogbone(_) => "ui.dogbone_title",
         Kind::TabSlot(_) => "ui.tab_slot_title",
+        Kind::Structure(k) => k.title,
         Kind::CellGrid(_) => "ui.cell_grid_title",
         Kind::LivingHinge(_) => "ui.living_hinge_title",
         Kind::RotateMember(_) => "ui.rotate_member_title",
@@ -5088,6 +5138,7 @@ fn title(k: &Kind) -> &'static str {
         Kind::Motion(k) => k.title(),
         Kind::Part(_) => "INSERT PART",
         Kind::PartSize(_) => "Change Part Size",
+        Kind::GearTrain(k) => k.title(),
         Kind::Pulley(_) => "ui.pulley.title",
         Kind::Note(_) => "ui.note_title",
         Kind::ModelGdt(k) => k.title(),
@@ -7682,6 +7733,7 @@ pub(crate) fn card_width(d: &Dialog) -> f32 {
 /// says what it does.
 pub(crate) fn action_labels(kind: &Kind) -> (&'static str, &'static str) {
     match kind {
+        Kind::Structure(form) if form.lines_only() => ("ui.structure.thickness", "Cancel"),
         Kind::Measure { .. } => ("", "ui.close"),
         Kind::ConfirmDelete { .. } => ("Delete", "Cancel"),
         Kind::SaveMesh(k) => (crate::dialogs_save_mesh::button(k), "Cancel"),
@@ -8274,6 +8326,13 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         if !cleared {
             cancel = true;
         }
+    }
+    if ok
+        && let Kind::Structure(form) = &mut d.kind
+        && form.lines_only()
+    {
+        form.stage = 1;
+        ok = false;
     }
     // A plane picked for a new sketch starts it right away.
     let mut then_start = None;
@@ -9890,12 +9949,12 @@ pub(crate) fn run_dialog(app: &mut SolveApp, d: &Dialog) -> Result<(), String> {
     if let Kind::SdfExport(f) = &d.kind {
         return crate::dialogs_sdf::run(app, f);
     }
-    if let Kind::StepExport { named_selections } = d.kind {
+    if let Kind::StepExport { named_selections, mesh_mode, ref tolerance } = d.kind {
         // A keyboard confirmation can arrive while a save is holding the picker.
         if !crate::toolbar::FileAction::Export("step").enabled(app) {
             return Err(tr!(app, "a file operation is in progress").to_string());
         }
-        crate::toolbar::export_step(app, named_selections);
+        crate::toolbar::export_step(app, named_selections, mesh_mode, tolerance);
         return Ok(());
     }
     if let Kind::Package(f) = &d.kind {
@@ -10675,6 +10734,10 @@ fn exact_regions(d: &Dialog, cmds: &mut [(String, Value)]) {
 /// The commands the live preview runs: OK's, with a joint's motion while it animates, and a
 /// component Move/Copy moves by its placement drawn as its bodies moved.
 pub fn preview_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>, String> {
+    // Only explicit OK may start an external solve, including for scripted preview requests.
+    if compression_dialog(d) || matches!(&d.kind, Kind::Structure(form) if form.waiting_for_stroke()) {
+        return Ok(Vec::new());
+    }
     if matches!(&d.kind, Kind::ScanAlign(f) if f.target_cloud.is_some()) {
         // Point clouds preview their rigid alignment directly via `dialogs_scan_align::preview_cloud_transform`.
         return Ok(Vec::new());
@@ -10702,6 +10765,9 @@ pub fn preview_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value
     }
     if matches!(d.kind, Kind::Part(_)) {
         for (_, p) in &mut cmds {
+            if p.get("detail").and_then(Value::as_str) == Some("detailed") {
+                crate::dialogs_parts::set_detail(p, 1);
+            }
             if p.get("thread").and_then(Value::as_str) == Some("modeled")
                 && let Value::Object(m) = p
             {
@@ -12379,12 +12445,13 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
             need(1, "tool bodies")?;
             let target = sels(d, 0).body_names().into_iter().next().unwrap_or_default();
             let op = OPS.get(*operation).copied().unwrap_or("join");
-            let mut p = json!({"target": target, "operation": op, "keep_tools": keep_tools});
+            let grid = crate::dialogs_combine::derives_grid(app, &d.inputs);
+            let mut p = json!({"target": target, "operation": op, "keep_tools": grid || *keep_tools});
             put_bodies_and_features(&mut p, sels(d, 1), "tools", "tool_features", Some(&target));
             // Only a cut takes an offset. A literal zero is the same as none; an expression that
             // is zero now (a parameter) is kept, so the cut follows it when it changes.
             let offset = offset.trim();
-            if op == "cut" && !offset.is_empty() && !literal_zero(offset) {
+            if !grid && op == "cut" && !offset.is_empty() && !literal_zero(offset) {
                 p["offset"] = json!(offset);
                 if *round_edges {
                     p["offset_edges"] = json!("round");
@@ -12403,7 +12470,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
             // The one tool placed against the target (#23542).
             let tool_count =
                 p.get("tools").and_then(Value::as_array).map_or(0, Vec::len) + p.get("tool_features").and_then(Value::as_array).map_or(0, Vec::len);
-            if let Some(rules) = crate::dialogs_combine::placement(app, placement, &d.inputs, tool_count) {
+            if !grid && let Some(rules) = crate::dialogs_combine::placement(app, placement, &d.inputs, tool_count) {
                 p["placement"] = rules?;
             }
             ("solid.combine", p)
@@ -12482,6 +12549,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
         Kind::Weld(k) => return crate::dialogs_weld::params(k).map(|p| vec![("weld.create".into(), p)]),
         Kind::Dogbone(k) => return crate::dialogs_dogbone::commands(app, k, &d.inputs, &d.extra),
         Kind::TabSlot(k) => return crate::dialogs_tab_slot::commands(app, k, &d.inputs, &d.extra),
+        Kind::Structure(k) => return crate::dialogs_structures::commands(app, k, &d.inputs),
         Kind::CellGrid(k) => return crate::dialogs_cell_grid::commands(app, k, &d.inputs, &d.extra),
         Kind::LivingHinge(k) => return crate::dialogs_living_hinge::commands(app, k, &d.inputs, &d.extra),
         Kind::RotateMember(k) => return crate::dialogs_rotate_member::commands(app, k, &d.inputs, &d.extra, d.editing.is_some()),
@@ -12493,6 +12561,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
         Kind::Motion(k) => return crate::dialogs_motion::commands(app, k, &d.inputs),
         Kind::Part(k) => return crate::dialogs_parts::commands(app, k, &d.inputs),
         Kind::PartSize(k) => return crate::dialogs_part_size::commands(app, k),
+        Kind::GearTrain(k) => return crate::dialogs_gear_train::commands(app, k, &d.inputs),
         Kind::Pulley(k) => return crate::dialogs_pulley::commands(app, k),
         Kind::Generator(k) => return crate::dialogs_generator::commands(app, k),
         Kind::Text(k) => return crate::sketch_text::commands(app, k),
@@ -14394,6 +14463,17 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
             }
             d
         }
+        FeatureKind::Fillet { radius, body: Some(name), .. } | FeatureKind::Chamfer { distance: radius, body: Some(name), .. }
+            if s.doc.supports_voxels() && s.model.state().body(name).is_some_and(|b| b.voxel.is_some()) =>
+        {
+            let cmd = if matches!(f.kind, FeatureKind::Chamfer { .. }) { "solid.chamfer" } else { "solid.fillet" };
+            let (kind, inputs) = crate::dialogs_structures::start(app, cmd)?;
+            let mut d = Dialog::new(kind, inputs);
+            let Kind::Structure(c) = &mut d.kind else { return None };
+            c.thickness = shown_expr(radius, ValueKind::Length);
+            d.inputs.first_mut()?.items = vec![Sel::Body { name: name.to_string() }];
+            d
+        }
         FeatureKind::Fillet { edges, radius, body, .. } | FeatureKind::Chamfer { edges, distance: radius, body, .. } => {
             let edge_pick = |i: usize, p: Vec3| {
                 blend_edge_refill(s, &f, body.as_deref(), edges, i)
@@ -16132,6 +16212,7 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                 .or_else(|| crate::dialogs_end_plate::for_feature(app, id, other))
                 .or_else(|| crate::dialogs_dogbone::for_feature(app, &f))
                 .or_else(|| crate::dialogs_tab_slot::for_feature(app, other))
+                .or_else(|| crate::dialogs_structures::for_feature(app, other))
                 .or_else(|| crate::dialogs_cell_grid::for_feature(app, other))
                 .or_else(|| crate::dialogs_living_hinge::for_feature(app, other))
                 .or_else(|| crate::dialogs_rotate_member::for_feature(app, id, other))

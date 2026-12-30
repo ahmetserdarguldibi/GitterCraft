@@ -10,6 +10,10 @@ use std::sync::{Arc, OnceLock};
 use cad_geom::det::DetMath;
 use solidcraft_kernel_api::points::{ClassifiedPoint, UnitNormal};
 use solidcraft_kernel_api::record::{Plane, Region2, Vec2, Vec3};
+/// Mesh STEP requires the SolidCore writer.
+pub fn mesh_step(_: &[(&str, &[Vec3], &[[u32; 3]])], _: Option<f64>) -> std::result::Result<String, String> {
+    Err("Mesh STEP requires SolidCore".into())
+}
 use solidcraft_kernel_api::topology::{BodyTopology, Numbering, Topology, canonical};
 use solidcraft_kernel_api::{FaceHit, HeldBody, HeldCurve, MembersClosest, OffsetWall, PlanarFaceOn, PlaneDirection, SquareFaceLevel, WallLimits};
 

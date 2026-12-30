@@ -499,6 +499,25 @@ coil_profile
     Pitch = coil_profile.pitch (Length)
     Revolutions = coil_profile.turns (Unitless)
   expressions: coil_profile.pitch, coil_profile.turns, coil_profile.x, coil_profile.y, coil_profile.z, 0, 0, 1
+structure
+  inputs:
+    Stand-off = gap (Length)
+    Sampling = sampling (Length)
+    Wire wall = wall (Length)
+    Wire width = wire_width (Length)
+    Texture offset U = offset_u (Length)
+    Texture offset V = offset_v (Length)
+    Level = level (Unitless)
+    Relative density = density (Unitless)
+    End density = density_end (Unitless)
+    Pitch = pitch (Length)
+    Thickness = thickness (Length)
+    Skin = skin (Length)
+    Angle = angle (Angle)
+    Start = start (Unitless)
+    End = end (Unitless)
+    Gradient = gradient (Unitless)
+  expressions: gap, sampling, wall, wire_width, offset_u, offset_v, level, density, density_end, pitch, thickness, skin, angle, start, end, gradient
 cell_grid
   inputs:
     Sides = cell_grid.sides (Unitless)

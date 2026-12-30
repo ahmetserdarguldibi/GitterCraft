@@ -14,6 +14,9 @@
 
 use cad_geom::det::DetMath;
 use cad_values::Vec3;
+use machine_elements::dimensions::*;
+use machine_elements::elements::{self, Element};
+use machine_elements::{FAMILIES, canonical_family};
 use serde_json::{Value, json};
 use solidcraft_doc::thread_forms::{self, ThreadItem};
 use solidcraft_geom::prelude::*;
@@ -102,47 +105,6 @@ pub static COMMANDS: &[CommandSpec] = &[
         .params("component: id|name of an inserted part; size?; length? — rebuilds it (joints keep it seated); thread?: cosmetic | modeled, as parts.insert takes it (left out: as the part has it)"),
 ];
 
-/// A family: (id, name, standard).
-const FAMILIES: &[(&str, &str, &str)] = &[
-    ("socket_head_cap_screw", "Socket head cap screw", "ISO 4762"),
-    ("button_head_cap_screw", "Button head cap screw", "ISO 7380-1"),
-    ("countersunk_socket_screw", "Countersunk socket screw", "ISO 10642"),
-    ("hex_bolt", "Hex head bolt / screw", "ISO 4014 / ISO 4017"),
-    ("hex_nut", "Hex nut", "ISO 4032"),
-    ("washer", "Plain washer", "ISO 7089"),
-    ("washer_narrow", "Plain washer, narrow series", "ISO 7092 / DIN 433"),
-    ("spring_washer", "Spring washer", "DIN 127"),
-    ("set_screw", "Hex socket set screw, flat point", "ISO 4026"),
-    ("set_screw_cone", "Hex socket set screw, cone point", "ISO 4027"),
-    ("set_screw_dog", "Hex socket set screw, dog point", "ISO 4028"),
-    ("shoulder_screw", "Shoulder screw", "ISO 7379 (similar to)"),
-    ("dowel_pin", "Parallel pin (dowel)", "ISO 8734"),
-    ("bearing", "Deep groove ball bearing (envelope)", "ISO 15 (6000/6200/600 series)"),
-    ("hex_bolt_gost", "Hex head bolt", "GOST 7798-70"),
-    ("socket_head_cap_screw_gost", "Socket head cap screw", "GOST 11738-84"),
-    ("set_screw_gost", "Hex socket set screw, flat point", "GOST 11074-93"),
-    ("hex_nut_gost", "Hex nut", "GOST 5915-70"),
-    ("hex_nut_thin_gost", "Thin hex nut", "GOST 5916-70"),
-    ("washer_gost", "Plain washer, product grade A", "GOST 11371-78"),
-    ("washer_large_gost", "Large plain washer, product grade A", "GOST 6958-78"),
-    ("dowel_pin_gost", "Parallel pin, unhardened", "GOST 3128-70"),
-    ("hex_cap_screw_inch", "Hex cap screw (inch)", "ASME B18.2.1"),
-    ("hex_nut_inch", "Hex nut (inch)", "ASME B18.2.2"),
-    ("washer_sae", "Plain washer, SAE (narrow)", "ANSI B18.22.1 Type A"),
-    ("washer_uss", "Plain washer, USS (wide)", "ANSI B18.22.1 Type A"),
-];
-
-/// The ids other than a family's own that `parts.insert` and `parts.library` take for it: the
-/// standards' names and a common one, as (alias, family).
-const FAMILY_ALIASES: &[(&str, &str)] =
-    &[("din_433", "washer_narrow"), ("iso_7092", "washer_narrow"), ("narrow_washer", "washer_narrow"), ("din_127", "spring_washer")];
-
-/// A family's id, from the id or the alias it was asked for by (any case).
-fn canonical_family(id: &str) -> String {
-    let wanted = id.trim().to_ascii_lowercase();
-    FAMILY_ALIASES.iter().find(|a| a.0 == wanted).map_or_else(|| id.to_string(), |a| a.1.to_string())
-}
-
 /// The hardness classes of a plain washer, softest first. ISO 7089 and ISO 7092 define 200 HV and
 /// 300 HV; 380 HV is accepted too, for hardened washers.
 const HARDNESS_CLASSES: &[&str] = &["200 HV", "300 HV", "380 HV"];
@@ -172,6 +134,7 @@ fn materials(family: &str) -> &'static [&'static str] {
     match family {
         "dowel_pin" | "dowel_pin_gost" => PIN_MATERIALS,
         "bearing" => &[],
+        _ if !elements::rows(family).is_empty() => &[],
         _ => MATERIALS,
     }
 }
@@ -179,707 +142,6 @@ fn materials(family: &str) -> &'static [&'static str] {
 /// The key of a standard part's own properties in its component's metadata: an object under a
 /// reverse-DNS key, kept by the metadata as it is (no change to the design format).
 const PART_PROPERTIES: &str = "com.solidcraft.part";
-
-/// ISO 4762: (size, head diameter dk, head height k, socket s, socket depth t).
-const SHCS: [(&str, f64, f64, f64, f64); 14] = [
-    ("M2", 3.8, 2.0, 1.5, 1.0),
-    ("M2.5", 4.5, 2.5, 2.0, 1.1),
-    ("M3", 5.5, 3.0, 2.5, 1.3),
-    ("M4", 7.0, 4.0, 3.0, 2.0),
-    ("M5", 8.5, 5.0, 4.0, 2.5),
-    ("M6", 10.0, 6.0, 5.0, 3.0),
-    ("M8", 13.0, 8.0, 6.0, 4.0),
-    ("M10", 16.0, 10.0, 8.0, 5.0),
-    ("M12", 18.0, 12.0, 10.0, 6.0),
-    ("M14", 21.0, 14.0, 12.0, 7.0),
-    ("M16", 24.0, 16.0, 14.0, 8.0),
-    ("M20", 30.0, 20.0, 17.0, 10.0),
-    ("M24", 36.0, 24.0, 19.0, 12.0),
-    ("M30", 45.0, 30.0, 22.0, 15.5),
-];
-
-/// ISO 7380-1: (size, head diameter dk, head height k, socket s, socket depth t, the last being
-/// the key engagement depth, which is 0.59 to 0.63 k in the standard's sizes). The standard runs
-/// M3 to M16.
-///
-/// M2 and M2.5 are not in it, in the 2022 edition either, and no other standard we found has
-/// them; they are here because they are sold everywhere as "ISO 7380" screws (`off_standard`
-/// marks them). Their rows are suppliers' figures, which the PR that added them lists by source:
-/// the tables agree on dk, k and s (one lists the M2 head as 3.5 to 3.8 and one its socket as
-/// 1.27), and t is from the one table that gives it for both. The M14 some suppliers list is
-/// still left out.
-const BHCS: [(&str, f64, f64, f64, f64); 10] = [
-    ("M2", 3.5, 1.3, 1.3, 0.8),
-    ("M2.5", 4.5, 1.5, 1.5, 1.0),
-    ("M3", 5.7, 1.65, 2.0, 1.04),
-    ("M4", 7.6, 2.2, 2.5, 1.3),
-    ("M5", 9.5, 2.75, 3.0, 1.56),
-    ("M6", 10.5, 3.3, 4.0, 2.08),
-    ("M8", 14.0, 4.4, 5.0, 2.6),
-    ("M10", 17.5, 5.5, 6.0, 3.12),
-    ("M12", 21.0, 6.6, 8.0, 4.16),
-    ("M16", 28.0, 8.8, 10.0, 5.2),
-];
-
-/// A button head's cylindrical flank, as a fraction of the head height k, and the flat top it
-/// keeps around its socket, as a fraction of the socket's across-flats s. The flat clears the
-/// socket's corners (0.577 s) at every size.
-///
-/// ISO 7380-1 draws neither, and a real button head has no flat at all: its crown curves on and
-/// the socket's corners break through it. The flat is ours, so that the socket is a plain cut on
-/// a plane. It costs us the standard's crown radius r1, which the head's own dk and k then fix:
-/// the result is inside r1's tolerance at six of the eight sizes, 0.08 under it at M3 and 0.12
-/// over it at M12. No one pair of fractions is inside it at all eight, and taking r1 as given
-/// instead leaves no flat clear of the socket below M10, so dk, k, s and t are what we keep exact.
-const BUTTON_FLANK: f64 = 0.15;
-const BUTTON_FLAT: f64 = 0.7;
-
-/// ISO 10642: (size, theoretical head diameter dk, head height k, socket s, key engagement t).
-/// dk is the diameter of the 90° cone where it meets the top plane, so k = (dk − d) / 2 at every
-/// size; the standard's real rim is rounded and a little smaller (dk max 5.81 at M3), which the
-/// sharp cone does not draw. t is the standard's minimum engagement depth: the 2013 edition has it
-/// larger at M4, M5, M8 and M10 (1.5, 1.9, 3 and 3.6), and these are the newer edition's. M14 is
-/// the standard's non-preferred size. The standard runs M2 to M20 since its 2019 edition, which
-/// added M2 and M2.5; one of the tables we compared lists those two, and its dk and k fit the cone.
-const CSK: &[(&str, f64, f64, f64, f64)] = &[
-    ("M2", 4.7, 1.35, 1.3, 0.75),
-    ("M2.5", 5.88, 1.69, 1.5, 1.0),
-    ("M3", 6.72, 1.86, 2.0, 1.1),
-    ("M4", 8.96, 2.48, 2.5, 1.4),
-    ("M5", 11.2, 3.1, 3.0, 1.75),
-    ("M6", 13.44, 3.72, 4.0, 2.2),
-    ("M8", 17.92, 4.96, 5.0, 2.9),
-    ("M10", 22.4, 6.2, 6.0, 3.5),
-    ("M12", 26.88, 7.44, 8.0, 4.3),
-    ("M14", 30.8, 8.4, 10.0, 4.5),
-    ("M16", 33.6, 8.8, 10.0, 4.8),
-    ("M20", 40.32, 10.16, 12.0, 5.6),
-];
-
-/// ISO 4014/4017 hex head: (size, across flats s, head height k).
-const HEX_BOLT: [(&str, f64, f64); 14] = [
-    ("M2", 4.0, 1.4),
-    ("M2.5", 5.0, 1.7),
-    ("M3", 5.5, 2.0),
-    ("M4", 7.0, 2.8),
-    ("M5", 8.0, 3.5),
-    ("M6", 10.0, 4.0),
-    ("M8", 13.0, 5.3),
-    ("M10", 16.0, 6.4),
-    ("M12", 18.0, 7.5),
-    ("M14", 21.0, 8.8),
-    ("M16", 24.0, 10.0),
-    ("M20", 30.0, 12.5),
-    ("M24", 36.0, 15.0),
-    ("M30", 46.0, 18.7),
-];
-
-/// ISO 4032: (size, across flats s, height m).
-const HEX_NUT: [(&str, f64, f64); 14] = [
-    ("M2", 4.0, 1.6),
-    ("M2.5", 5.0, 2.0),
-    ("M3", 5.5, 2.4),
-    ("M4", 7.0, 3.2),
-    ("M5", 8.0, 4.7),
-    ("M6", 10.0, 5.2),
-    ("M8", 13.0, 6.8),
-    ("M10", 16.0, 8.4),
-    ("M12", 18.0, 10.8),
-    ("M14", 21.0, 12.8),
-    ("M16", 24.0, 14.8),
-    ("M20", 30.0, 18.0),
-    ("M24", 36.0, 21.5),
-    ("M30", 46.0, 25.6),
-];
-
-/// ISO 7089: (size, inner d1, outer d2, thickness h).
-const WASHER: [(&str, f64, f64, f64); 14] = [
-    ("M2", 2.2, 5.0, 0.3),
-    ("M2.5", 2.7, 6.0, 0.5),
-    ("M3", 3.2, 7.0, 0.5),
-    ("M4", 4.3, 9.0, 0.8),
-    ("M5", 5.3, 10.0, 1.0),
-    ("M6", 6.4, 12.0, 1.6),
-    ("M8", 8.4, 16.0, 1.6),
-    ("M10", 10.5, 20.0, 2.0),
-    ("M12", 13.0, 24.0, 2.5),
-    ("M14", 15.0, 28.0, 2.5),
-    ("M16", 17.0, 30.0, 3.0),
-    ("M20", 21.0, 37.0, 3.0),
-    ("M24", 25.0, 44.0, 4.0),
-    ("M30", 31.0, 56.0, 4.0),
-];
-
-/// ISO 7092 (DIN 433) narrow plain washers, small series: (size, inner d1, outer d2, thickness h).
-const NARROW_WASHER: &[(&str, f64, f64, f64)] = &[
-    ("M1.6", 1.7, 3.5, 0.3),
-    ("M2", 2.2, 4.5, 0.3),
-    ("M2.5", 2.7, 5.0, 0.5),
-    ("M3", 3.2, 6.0, 0.5),
-    ("M4", 4.3, 8.0, 0.5),
-    ("M5", 5.3, 9.0, 1.0),
-    ("M6", 6.4, 11.0, 1.6),
-    ("M8", 8.4, 15.0, 1.6),
-    ("M10", 10.5, 18.0, 1.6),
-    ("M12", 13.0, 20.0, 2.0),
-    ("M14", 15.0, 24.0, 2.5),
-    ("M16", 17.0, 28.0, 2.5),
-    ("M20", 21.0, 34.0, 3.0),
-    ("M24", 25.0, 39.0, 4.0),
-    ("M30", 31.0, 50.0, 4.0),
-    ("M36", 37.0, 60.0, 5.0),
-];
-
-/// ISO 4026: (size, socket s, socket depth t). The standard starts at M1.6.
-const SET_SCREW: [(&str, f64, f64); 9] = [
-    ("M2", 0.9, 0.8),
-    ("M2.5", 1.3, 1.2),
-    ("M3", 1.5, 1.2),
-    ("M4", 2.0, 1.5),
-    ("M5", 2.5, 2.0),
-    ("M6", 3.0, 2.0),
-    ("M8", 4.0, 3.0),
-    ("M10", 5.0, 4.0),
-    ("M12", 6.0, 4.8),
-];
-
-/// DIN 127 spring washers: (size, inner diameter, outer diameter, section width, section
-/// thickness, free height). One coil of a rectangular section, so the free height is what it stands.
-const SPRING_WASHER: &[(&str, f64, f64, f64, f64, f64)] = &[
-    ("M3", 3.1, 6.2, 1.3, 0.8, 1.6),
-    ("M4", 4.1, 7.6, 1.5, 0.9, 1.8),
-    ("M5", 5.1, 9.2, 1.8, 1.2, 2.4),
-    ("M6", 6.1, 11.8, 2.5, 1.6, 3.2),
-    ("M8", 8.1, 14.8, 3.0, 2.0, 4.0),
-    ("M10", 10.2, 18.1, 3.5, 2.2, 4.4),
-    ("M12", 12.2, 21.1, 4.0, 2.5, 5.0),
-    ("M14", 14.2, 24.1, 4.5, 3.0, 6.0),
-    ("M16", 16.2, 27.4, 5.0, 3.5, 7.0),
-    ("M18", 18.2, 29.4, 5.0, 3.5, 7.0),
-    ("M20", 20.2, 33.6, 6.0, 4.0, 8.0),
-    ("M22", 22.5, 35.9, 6.0, 4.0, 8.0),
-    ("M24", 24.5, 40.0, 7.0, 5.0, 10.0),
-];
-
-/// The share of a spring washer's turn its ends leave open.
-const SPRING_WASHER_GAP: f64 = 7.0;
-
-/// ISO 7379 shoulder screws. The part is named by the ground shoulder under its head.
-#[derive(Clone, Copy)]
-struct Shoulder {
-    shoulder: f64,
-    thread: f64,
-    thread_length: f64,
-    head_diameter: f64,
-    head_height: f64,
-    socket: f64,
-    socket_depth: f64,
-    thread_chamfer: f64,
-    thread_relief_dia: f64,
-    thread_relief_width: f64,
-    head_relief_dia: f64,
-    head_relief_width: f64,
-    head_chamfer: f64,
-}
-
-const SHOULDER: &[Shoulder] = &[
-    Shoulder {
-        shoulder: 4.0,
-        thread: 3.0,
-        thread_length: 7.0,
-        head_diameter: 7.0,
-        head_height: 3.0,
-        socket: 2.0,
-        socket_depth: 1.6,
-        thread_chamfer: 0.31,
-        thread_relief_dia: 2.5,
-        thread_relief_width: 0.5,
-        head_relief_dia: 3.5,
-        head_relief_width: 0.5,
-        head_chamfer: 0.4,
-    },
-    Shoulder {
-        shoulder: 5.0,
-        thread: 4.0,
-        thread_length: 8.0,
-        head_diameter: 9.0,
-        head_height: 4.0,
-        socket: 2.5,
-        socket_depth: 2.0,
-        thread_chamfer: 0.43,
-        thread_relief_dia: 3.3,
-        thread_relief_width: 0.7,
-        head_relief_dia: 4.3,
-        head_relief_width: 0.7,
-        head_chamfer: 0.5,
-    },
-    Shoulder {
-        shoulder: 6.0,
-        thread: 5.0,
-        thread_length: 9.5,
-        head_diameter: 10.0,
-        head_height: 4.5,
-        socket: 3.0,
-        socket_depth: 2.4,
-        thread_chamfer: 0.49,
-        thread_relief_dia: 4.2,
-        thread_relief_width: 0.8,
-        head_relief_dia: 5.2,
-        head_relief_width: 0.8,
-        head_chamfer: 0.6,
-    },
-    Shoulder {
-        shoulder: 8.0,
-        thread: 6.0,
-        thread_length: 11.0,
-        head_diameter: 13.0,
-        head_height: 5.5,
-        socket: 4.0,
-        socket_depth: 3.3,
-        thread_chamfer: 0.61,
-        thread_relief_dia: 5.0,
-        thread_relief_width: 1.0,
-        head_relief_dia: 7.0,
-        head_relief_width: 1.0,
-        head_chamfer: 0.8,
-    },
-    Shoulder {
-        shoulder: 10.0,
-        thread: 8.0,
-        thread_length: 13.0,
-        head_diameter: 16.0,
-        head_height: 7.0,
-        socket: 5.0,
-        socket_depth: 4.2,
-        thread_chamfer: 0.77,
-        thread_relief_dia: 6.75,
-        thread_relief_width: 1.25,
-        head_relief_dia: 8.75,
-        head_relief_width: 1.25,
-        head_chamfer: 1.0,
-    },
-    Shoulder {
-        shoulder: 12.0,
-        thread: 10.0,
-        thread_length: 16.0,
-        head_diameter: 18.0,
-        head_height: 9.0,
-        socket: 6.0,
-        socket_depth: 4.9,
-        thread_chamfer: 0.92,
-        thread_relief_dia: 8.5,
-        thread_relief_width: 1.5,
-        head_relief_dia: 10.5,
-        head_relief_width: 1.5,
-        head_chamfer: 1.2,
-    },
-    Shoulder {
-        shoulder: 16.0,
-        thread: 12.0,
-        thread_length: 18.0,
-        head_diameter: 24.0,
-        head_height: 11.0,
-        socket: 8.0,
-        socket_depth: 6.6,
-        thread_chamfer: 1.07,
-        thread_relief_dia: 10.25,
-        thread_relief_width: 1.75,
-        head_relief_dia: 14.25,
-        head_relief_width: 1.75,
-        head_chamfer: 1.6,
-    },
-    Shoulder {
-        shoulder: 20.0,
-        thread: 16.0,
-        thread_length: 22.0,
-        head_diameter: 30.0,
-        head_height: 14.0,
-        socket: 10.0,
-        socket_depth: 8.8,
-        thread_chamfer: 1.23,
-        thread_relief_dia: 14.0,
-        thread_relief_width: 2.0,
-        head_relief_dia: 18.0,
-        head_relief_width: 2.0,
-        head_chamfer: 2.0,
-    },
-    Shoulder {
-        shoulder: 24.0,
-        thread: 20.0,
-        thread_length: 27.0,
-        head_diameter: 36.0,
-        head_height: 16.0,
-        socket: 12.0,
-        socket_depth: 10.0,
-        thread_chamfer: 1.53,
-        thread_relief_dia: 17.5,
-        thread_relief_width: 2.5,
-        head_relief_dia: 21.5,
-        head_relief_width: 2.5,
-        head_chamfer: 2.4,
-    },
-];
-
-/// The lengths a shoulder screw is sold in (mm), the union of the sizes' ladders.
-const SHOULDER_LENGTHS: [f64; 22] =
-    [4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 80.0, 90.0, 100.0, 120.0];
-
-/// ISO 4027: (size, socket s, socket depth t, the flat the cone ends in). The standard starts at
-/// M1.6.
-const SET_SCREW_CONE: &[(&str, f64, f64, f64)] = &[
-    ("M1.6", 0.7, 0.7, 0.4),
-    ("M2", 0.9, 0.8, 0.5),
-    ("M2.5", 1.3, 1.2, 0.65),
-    ("M3", 1.5, 1.2, 0.75),
-    ("M4", 2.0, 1.5, 1.0),
-    ("M5", 2.5, 2.0, 1.25),
-    ("M6", 3.0, 2.0, 1.5),
-    ("M8", 4.0, 3.0, 2.0),
-    ("M10", 5.0, 4.0, 2.5),
-    ("M12", 6.0, 4.8, 3.0),
-    ("M16", 8.0, 6.4, 4.0),
-    ("M20", 10.0, 8.0, 5.0),
-    ("M24", 12.0, 10.0, 6.0),
-];
-
-/// ISO 4028: (size, socket s, socket depth t, dog diameter, dog length).
-const SET_SCREW_DOG: &[(&str, f64, f64, f64, f64)] = &[
-    ("M1.6", 0.7, 0.7, 0.8, 0.5),
-    ("M2", 0.9, 0.8, 1.0, 0.6),
-    ("M2.5", 1.3, 1.2, 1.5, 0.8),
-    ("M3", 1.5, 1.2, 2.0, 0.9),
-    ("M4", 2.0, 1.5, 2.5, 1.1),
-    ("M5", 2.5, 2.0, 3.5, 1.4),
-    ("M6", 3.0, 2.0, 4.0, 1.6),
-    ("M8", 4.0, 3.0, 5.5, 2.1),
-    ("M10", 5.0, 4.0, 7.0, 2.6),
-    ("M12", 6.0, 4.8, 8.5, 3.1),
-    ("M16", 8.0, 6.4, 12.0, 4.2),
-    ("M20", 10.0, 8.0, 15.0, 5.2),
-    ("M24", 12.0, 10.0, 18.0, 6.2),
-];
-
-/// ISO 8734: the diameters, and each size's `max_round_length` — how far the rim of a rounded end
-/// sits back from the tip.
-const DOWEL: [(f64, f64); 9] = [(2.0, 0.27), (3.0, 0.4), (4.0, 0.54), (5.0, 0.67), (6.0, 0.8), (8.0, 1.07), (10.0, 1.34), (12.0, 1.61), (16.0, 2.14)];
-
-/// How deep the recess between a bearing's land and its shoulder is, in mm.
-const BEARING_RECESS: f64 = 0.2;
-
-/// Bearings, ISO 15's envelope of the rings: (designation, bore, outside diameter, width, the
-/// chamfer on each face, and how wide the land around the bore and the outside is).
-const BEARINGS: [(&str, f64, f64, f64, f64, f64, f64); 13] = [
-    ("625", 5.0, 16.0, 5.0, 0.3, 0.3, 1.39),
-    ("626", 6.0, 19.0, 6.0, 0.3, 0.3, 1.25),
-    ("608", 8.0, 22.0, 7.0, 0.3, 0.3, 1.4),
-    ("6000", 10.0, 26.0, 8.0, 0.3, 0.3, 1.7),
-    ("6001", 12.0, 28.0, 8.0, 0.3, 0.3, 1.64),
-    ("6002", 15.0, 32.0, 9.0, 0.3, 0.3, 1.9),
-    ("6003", 17.0, 35.0, 10.0, 0.3, 0.3, 1.9),
-    ("6004", 20.0, 42.0, 12.0, 0.6, 0.6, 2.41),
-    ("6200", 10.0, 30.0, 9.0, 0.6, 0.6, 2.64),
-    ("6201", 12.0, 32.0, 10.0, 0.6, 0.6, 2.33),
-    ("6202", 15.0, 35.0, 11.0, 0.6, 0.6, 2.25),
-    ("6203", 17.0, 40.0, 12.0, 0.6, 0.6, 2.51),
-    ("6204", 20.0, 47.0, 14.0, 1.0, 1.0, 3.21),
-];
-
-/// GOST 7798-70 hex head bolts and GOST 5915-70 hex nuts, both product grade B, with the coarse
-/// thread of GOST 24705 (ISO 261's coarse pitches: the thread is the thread service's ISO metric
-/// coarse size of the same name, [`metric`]): (size, width across flats S, bolt head height k, nut
-/// height m). The two standards share S; the bolts start at M6, so the smaller sizes have no k.
-/// M3.5, M14, M18, M22 and M27 are the sizes both standards put in brackets (not recommended).
-///
-/// S is the main table's. Each standard's appendix 2 also allows the widths older hardware has:
-/// 17, 19, 22 and 32 for M10, M12, M14 and M22. Those are not built here.
-const GOST_HEX: &[(&str, f64, Option<f64>, f64)] = &[
-    ("M1.6", 3.2, None, 1.3),
-    ("M2", 4.0, None, 1.6),
-    ("M2.5", 5.0, None, 2.0),
-    ("M3", 5.5, None, 2.4),
-    ("M3.5", 6.0, None, 2.8),
-    ("M4", 7.0, None, 3.2),
-    ("M5", 8.0, None, 4.7),
-    ("M6", 10.0, Some(4.0), 5.2),
-    ("M8", 13.0, Some(5.3), 6.8),
-    ("M10", 16.0, Some(6.4), 8.4),
-    ("M12", 18.0, Some(7.5), 10.8),
-    ("M14", 21.0, Some(8.8), 12.8),
-    ("M16", 24.0, Some(10.0), 14.8),
-    ("M18", 27.0, Some(12.0), 16.4),
-    ("M20", 30.0, Some(12.5), 18.0),
-    ("M22", 34.0, Some(14.0), 19.8),
-    ("M24", 36.0, Some(15.0), 21.5),
-    ("M27", 41.0, Some(17.0), 23.6),
-    ("M30", 46.0, Some(18.7), 25.6),
-    ("M36", 55.0, Some(22.5), 31.0),
-    ("M42", 65.0, Some(26.0), 34.0),
-    ("M48", 75.0, Some(30.0), 38.0),
-];
-
-/// GOST 5916-70 thin hex nuts, product grade B, with the coarse thread of GOST 24705 ([`metric`]):
-/// (size, width across flats S, height m). M1, M1.4, M3.5, M14, M18, M22 and M27 are the sizes the
-/// standard puts in brackets. S is the main table's, as for the nuts above.
-const GOST_THIN_NUT: &[(&str, f64, f64)] = &[
-    ("M1", 3.2, 0.8),
-    ("M1.4", 3.2, 0.8),
-    ("M1.6", 3.2, 1.0),
-    ("M2", 4.0, 1.2),
-    ("M2.5", 5.0, 1.6),
-    ("M3", 5.5, 1.8),
-    ("M3.5", 6.0, 2.0),
-    ("M4", 7.0, 2.2),
-    ("M5", 8.0, 2.7),
-    ("M6", 10.0, 3.2),
-    ("M8", 13.0, 4.0),
-    ("M10", 16.0, 5.0),
-    ("M12", 18.0, 6.0),
-    ("M14", 21.0, 7.0),
-    ("M16", 24.0, 8.0),
-    ("M18", 27.0, 9.0),
-    ("M20", 30.0, 10.0),
-    ("M22", 34.0, 11.0),
-    ("M24", 36.0, 12.0),
-    ("M27", 41.0, 13.5),
-    ("M30", 46.0, 15.0),
-    ("M36", 55.0, 18.0),
-    ("M42", 65.0, 21.0),
-    ("M48", 75.0, 24.0),
-];
-
-/// GOST 11738-84 socket head cap screws, product grade A: (size, head diameter D, head height k,
-/// socket S, socket depth t, the last being the standard's minimum). The standard gives no pitch
-/// of its own: the thread is GOST 24705's, here with the coarse pitch ([`metric`]). M14, M18, M22,
-/// M27 and M33 are the sizes it puts in brackets.
-const GOST_SHCS: &[(&str, f64, f64, f64, f64)] = &[
-    ("M3", 5.5, 3.0, 2.5, 1.3),
-    ("M4", 7.0, 4.0, 3.0, 2.0),
-    ("M5", 8.5, 5.0, 4.0, 2.5),
-    ("M6", 10.0, 6.0, 5.0, 3.0),
-    ("M8", 13.0, 8.0, 6.0, 4.0),
-    ("M10", 16.0, 10.0, 8.0, 5.0),
-    ("M12", 18.0, 12.0, 10.0, 6.0),
-    ("M14", 21.0, 14.0, 12.0, 7.0),
-    ("M16", 24.0, 16.0, 14.0, 8.0),
-    ("M18", 27.0, 18.0, 14.0, 9.0),
-    ("M20", 30.0, 20.0, 17.0, 10.0),
-    ("M22", 33.0, 22.0, 17.0, 11.0),
-    ("M24", 36.0, 24.0, 19.0, 12.0),
-    ("M27", 40.0, 27.0, 19.0, 13.5),
-    ("M30", 45.0, 30.0, 22.0, 15.5),
-    ("M33", 50.0, 33.0, 24.0, 17.5),
-    ("M36", 54.0, 36.0, 27.0, 19.0),
-];
-
-/// GOST 11074-93 hex socket set screws with a flat point, with the coarse thread of GOST 24705
-/// ([`metric`]): (size, socket S, socket depth t). t is the standard's minimum key engagement for
-/// the shorter screws of each size (the longer ones have a deeper socket), as in the ISO 4026
-/// table above.
-const GOST_SET_SCREW: &[(&str, f64, f64)] = &[
-    ("M1.6", 0.7, 0.7),
-    ("M2", 0.9, 0.8),
-    ("M2.5", 1.3, 1.2),
-    ("M3", 1.5, 1.2),
-    ("M4", 2.0, 1.5),
-    ("M5", 2.5, 2.0),
-    ("M6", 3.0, 2.0),
-    ("M8", 4.0, 3.0),
-    ("M10", 5.0, 4.0),
-    ("M12", 6.0, 4.8),
-    ("M16", 8.0, 6.4),
-    ("M20", 10.0, 8.0),
-    ("M24", 12.0, 10.0),
-];
-
-/// GOST 11371-78 plain washers, version 1 (no chamfer), product grade A: (size, the thread
-/// diameter it is for; inner d1, outer d2, thickness s). Grade C has the same d2 and s and a
-/// wider hole.
-const GOST_WASHER: &[(&str, f64, f64, f64)] = &[
-    ("M1", 1.1, 3.5, 0.3),
-    ("M1.2", 1.3, 4.0, 0.3),
-    ("M1.4", 1.5, 4.0, 0.3),
-    ("M1.6", 1.7, 4.0, 0.3),
-    ("M2", 2.2, 5.0, 0.3),
-    ("M2.5", 2.7, 6.0, 0.5),
-    ("M3", 3.2, 7.0, 0.5),
-    ("M3.5", 3.7, 8.0, 0.5),
-    ("M4", 4.3, 9.0, 0.8),
-    ("M5", 5.3, 10.0, 1.0),
-    ("M6", 6.4, 12.0, 1.6),
-    ("M8", 8.4, 16.0, 1.6),
-    ("M10", 10.5, 20.0, 2.0),
-    ("M12", 13.0, 24.0, 2.5),
-    ("M14", 15.0, 28.0, 2.5),
-    ("M16", 17.0, 30.0, 3.0),
-    ("M18", 19.0, 34.0, 3.0),
-    ("M20", 21.0, 37.0, 3.0),
-    ("M22", 23.0, 39.0, 3.0),
-    ("M24", 25.0, 44.0, 4.0),
-    ("M27", 28.0, 50.0, 4.0),
-    ("M30", 31.0, 56.0, 4.0),
-    ("M33", 34.0, 60.0, 5.0),
-    ("M36", 37.0, 66.0, 5.0),
-    ("M39", 40.0, 72.0, 6.0),
-    ("M42", 43.0, 78.0, 7.0),
-    ("M48", 50.0, 92.0, 8.0),
-];
-
-/// GOST 6958-78 large plain washers, product grade A: (size, inner d1, outer d2, thickness s).
-/// The standard's M42 and M48 washers exist in grade C only, so they are not here.
-const GOST_LARGE_WASHER: &[(&str, f64, f64, f64)] = &[
-    ("M1", 1.1, 4.0, 0.3),
-    ("M1.2", 1.3, 4.0, 0.3),
-    ("M1.6", 1.7, 5.0, 0.3),
-    ("M2", 2.2, 6.0, 0.5),
-    ("M2.5", 2.7, 8.0, 0.5),
-    ("M3", 3.2, 9.0, 0.8),
-    ("M3.5", 3.7, 11.0, 0.8),
-    ("M4", 4.3, 12.0, 1.0),
-    ("M5", 5.3, 15.0, 1.2),
-    ("M6", 6.4, 18.0, 1.6),
-    ("M8", 8.4, 24.0, 2.0),
-    ("M10", 10.5, 30.0, 2.5),
-    ("M12", 13.0, 37.0, 3.0),
-    ("M14", 15.0, 44.0, 3.0),
-    ("M16", 17.0, 50.0, 3.0),
-    ("M18", 19.0, 56.0, 4.0),
-    ("M20", 21.0, 60.0, 4.0),
-    ("M22", 23.0, 66.0, 5.0),
-    ("M24", 25.0, 72.0, 5.0),
-    ("M27", 28.0, 85.0, 6.0),
-    ("M30", 31.0, 92.0, 6.0),
-    ("M36", 37.0, 110.0, 8.0),
-];
-
-/// GOST 3128-70 unhardened parallel pins: the diameters, and each size's `max_round_length`. The
-/// standard also allows 1.6 for 1.5 and 32 for 30, in brackets.
-const GOST_PIN: &[(f64, f64)] = &[
-    (0.6, 0.08),
-    (0.8, 0.1),
-    (1.0, 0.12),
-    (1.2, 0.16),
-    (1.5, 0.2),
-    (2.0, 0.25),
-    (2.5, 0.3),
-    (3.0, 0.4),
-    (4.0, 0.5),
-    (5.0, 0.63),
-    (6.0, 0.8),
-    (8.0, 1.0),
-    (10.0, 1.2),
-    (12.0, 1.6),
-    (16.0, 2.0),
-    (20.0, 2.5),
-    (25.0, 3.0),
-    (30.0, 4.0),
-    (40.0, 5.0),
-    (50.0, 6.3),
-];
-
-/// GOST 7798-70 bolt lengths (mm), without the ones the standard puts in brackets.
-const GOST_BOLT_LENGTHS: [f64; 35] = [
-    8.0, 10.0, 12.0, 14.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 90.0, 100.0, 110.0, 120.0, 130.0,
-    140.0, 150.0, 160.0, 170.0, 180.0, 190.0, 200.0, 220.0, 240.0, 260.0, 280.0, 300.0,
-];
-
-/// GOST 11738-84 screw lengths (mm).
-const GOST_SCREW_LENGTHS: [f64; 32] = [
-    5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 90.0, 100.0, 110.0, 120.0,
-    130.0, 140.0, 150.0, 160.0, 170.0, 180.0, 190.0, 200.0,
-];
-
-/// GOST 11074-93 set screw lengths (mm).
-const GOST_SET_SCREW_LENGTHS: [f64; 23] =
-    [2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 70.0, 80.0, 90.0, 100.0];
-
-/// GOST 3128-70 pin lengths (mm), without the 36 the standard puts in brackets.
-const GOST_PIN_LENGTHS: [f64; 43] = [
-    2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 25.0, 26.0, 28.0, 30.0, 32.0, 35.0, 40.0, 45.0, 50.0, 55.0,
-    60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0, 95.0, 100.0, 110.0, 120.0, 140.0, 160.0, 180.0, 200.0, 220.0, 250.0, 280.0,
-];
-
-/// The first of a family's standard lengths at or above `at_least`, else its longest.
-fn first_length(lengths: &[f64], at_least: f64) -> f64 {
-    lengths.iter().copied().find(|l| *l >= at_least).or(lengths.last().copied()).unwrap_or(at_least)
-}
-
-/// Standard lengths for screws, bolts and pins (mm).
-const LENGTHS: [f64; 23] =
-    [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 80.0, 90.0, 100.0, 120.0];
-
-/// Millimetres per inch.
-const INCH: f64 = 25.4;
-
-/// ASME B18.2.1 hex cap screw, in inches: (nominal size, width across flats F, head height H).
-/// 9/16 is not tabled here: the inch parts keep the nine sizes they had, so the UNC and UNF series'
-/// 9/16-12 UNC and 9/16-18 UNF are refused as parts. Each row's threads are those series' sizes of
-/// its nominal size ([`unified_threads`]).
-const INCH_HEX_CAP: [(&str, f64, f64); 9] = [
-    ("1/4", 0.4375, 0.156),
-    ("5/16", 0.5, 0.203),
-    ("3/8", 0.5625, 0.234),
-    ("7/16", 0.625, 0.281),
-    ("1/2", 0.75, 0.312),
-    ("5/8", 0.9375, 0.391),
-    ("3/4", 1.125, 0.469),
-    ("7/8", 1.3125, 0.547),
-    ("1", 1.5, 0.609),
-];
-
-/// ASME B18.2.2 hex nut, in inches: (nominal size, width across flats F, thickness H).
-const INCH_HEX_NUT: [(&str, f64, f64); 9] = [
-    ("1/4", 0.4375, 0.219),
-    ("5/16", 0.5, 0.266),
-    ("3/8", 0.5625, 0.328),
-    ("7/16", 0.6875, 0.375),
-    ("1/2", 0.75, 0.438),
-    ("5/8", 0.9375, 0.547),
-    ("3/4", 1.125, 0.641),
-    ("7/8", 1.3125, 0.75),
-    ("1", 1.5, 0.859),
-];
-
-/// ANSI B18.22.1 Type A plain washers, in inches: (nominal size, inside diameter, outside
-/// diameter, thickness). SAE is the standard's narrow (N) series, USS its wide (W) one.
-const WASHER_SAE: [(&str, f64, f64, f64); 9] = [
-    ("1/4", 0.281, 0.625, 0.065),
-    ("5/16", 0.344, 0.688, 0.065),
-    ("3/8", 0.406, 0.812, 0.065),
-    ("7/16", 0.469, 0.922, 0.065),
-    ("1/2", 0.531, 1.062, 0.095),
-    ("5/8", 0.656, 1.312, 0.095),
-    ("3/4", 0.812, 1.469, 0.134),
-    ("7/8", 0.938, 1.75, 0.134),
-    ("1", 1.062, 2.0, 0.134),
-];
-const WASHER_USS: [(&str, f64, f64, f64); 9] = [
-    ("1/4", 0.312, 0.734, 0.065),
-    ("5/16", 0.375, 0.875, 0.083),
-    ("3/8", 0.438, 1.0, 0.083),
-    ("7/16", 0.5, 1.25, 0.083),
-    ("1/2", 0.562, 1.375, 0.109),
-    ("5/8", 0.688, 1.75, 0.134),
-    ("3/4", 0.812, 2.0, 0.148),
-    ("7/8", 0.938, 2.25, 0.165),
-    ("1", 1.062, 2.5, 0.165),
-];
-
-/// Standard lengths for inch cap screws (inches).
-const INCH_LENGTHS: [f64; 19] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 7.0, 8.0];
-
-fn inch_lengths() -> Vec<f64> {
-    INCH_LENGTHS.iter().map(|l| l * INCH).collect()
-}
-
-/// The first standard length at or above 2.5 d. Both sides are inches turned into mm, so the
-/// comparison allows for rounding: a 1/2 screw's 2.5 d is exactly 1-1/4.
-fn default_inch_length(d: f64) -> f64 {
-    inch_lengths().into_iter().find(|l| *l >= 2.5 * d - 1e-9).unwrap_or(8.0 * INCH)
-}
-
-fn is_inch(family: &str) -> bool {
-    matches!(family, "hex_cap_screw_inch" | "hex_nut_inch" | "washer_sae" | "washer_uss")
-}
 
 /// A thread's major diameter and pitch (mm), as the document crate reads its designation through
 /// the thread service.
@@ -1000,6 +262,9 @@ fn metric_listed(size: &str) -> Option<String> {
 /// `m6`, `1/4-20 UNC` for `1/4-20 unc`, and no stray spaces. A part's name, part number and
 /// bill-of-materials row come from it, so two spellings of one size are one part, not two.
 fn canonical_size(family: &str, size: &str) -> String {
+    if let Some((id, _)) = elements::rows(family).into_iter().find(|(id, _)| id.eq_ignore_ascii_case(size.trim())) {
+        return id;
+    }
     let listed = match family {
         "hex_cap_screw_inch" | "hex_nut_inch" => unified(size).and_then(|_| kernel_threads::find(size.trim()).ok()).map(|t| t.designation),
         _ => metric_listed(size),
@@ -1101,21 +366,128 @@ fn head_round(d: f64) -> f64 {
     0.1 * d
 }
 
+fn element_size(size: String, element: Element) -> Value {
+    use Element::*;
+    match element {
+        Key { width, height, length } => json!({"size":size,"width":width,"height":height,"length":length}),
+        Clip { nominal, free, radial, thickness } => {
+            json!({"size":size,"nominal":nominal,"free_diameter":free,"radial_width":radial,"thickness":thickness})
+        }
+        Disc { outer, inner, thickness, height } => {
+            json!({"size":size,"outer":outer,"inner":inner,"thickness":thickness,"free_height":height})
+        }
+        Die { hole, rod, length } => {
+            json!({"size":size,"hole":hole,"rod":rod,"free_height":length})
+        }
+        Sleeve { bore, outer, length } => json!({"size":size,"bore":bore,"outer":outer,"length":length}),
+        Flange { bore, hub, outer, length, flange } => {
+            json!({"size":size,"bore":bore,"hub":hub,"outer":outer,"length":length,"flange":flange})
+        }
+        Chain { pitch, roller, span, pin, depth, plate } => {
+            json!({"size":size,"chain_pitch":pitch,"roller":roller,"inner_width":span,"pin":pin,"plate_height":depth,"plate_thickness":plate})
+        }
+        Belt { datum, outside, width, depth } => {
+            json!({"size":size,"datum_length":datum,"outside_length":outside,"width":width,"height":depth})
+        }
+        Bearing { bore, outer, width } => {
+            json!({"size":size,"bore":bore,"outer":outer,"width":width})
+        }
+    }
+}
+
+fn build_element(s: &mut Session, family: &str, element: Element, body_name: Option<&str>) -> Result<()> {
+    use Element::*;
+    use cad_geom::profile::{annular_section, flanged_section, paired_plate_offsets, sector_section, trapezoid_section};
+    let turn = |s: &mut Session, outline: &[(f64, f64)]| revolve(s, outline, "new", body_name);
+    let plate = |s: &mut Session, offset: f64, height: f64, op: &str, id: &str, args: Value| -> Result<()> {
+        run(s, "sketch.create", json!({"plane":"XY","offset":format!("{offset} mm")}))?;
+        run(s, id, args)?;
+        fix_all(s)?;
+        run(s, "sketch.finish", json!({}))?;
+        run(s, "solid.extrude", json!({"distance":format!("{height} mm"),"operation":op,"body_name":body_name}))?;
+        Ok(())
+    };
+    match element {
+        Key { width, height, length } if family == "key_a" => {
+            plate(s, 0., height, "new", "sketch.slot.overall", json!({"p0":[0,0],"p1":[length,0],"width":width}))
+        }
+        Key { width, height, length } => {
+            plate(s, 0., height, "new", "sketch.line", json!({"points":[[0,0],[length,0],[length,width],[0,width]],"closed":true}))
+        }
+        Clip { free, radial, thickness, .. } => {
+            // The gap is illustrative. The table gives the free diameter and maximum band width.
+            let section = sector_section(free, radial, thickness, family == "circlip_internal");
+            revolve_angle(s, &section, None, "new", body_name, "340 deg")
+        }
+        Disc { inner, outer, thickness, height } => turn(s, &annular_section(inner, outer, thickness, height)),
+        Die { hole, rod, length } => turn(s, &annular_section(rod, hole, length, length)),
+        Sleeve { bore, outer, length } => turn(s, &annular_section(bore, outer, length, length)),
+        Flange { bore, hub, outer, length, flange } => turn(s, &flanged_section(bore, hub, outer, length, flange)),
+        Bearing { bore, outer, width } => turn(s, &annular_section(bore, outer, width, width)),
+        Belt { outside, width, depth, .. } => turn(s, &trapezoid_section(outside, width, depth, 40.)),
+        Chain { pitch, roller, span, pin, depth, plate: wall } => {
+            let (top, total) = paired_plate_offsets(wall, span);
+            let outline = json!({"p0":[0,0],"p1":[pitch,0],"width":depth});
+            plate(s, 0., wall, "new", "sketch.slot.center_to_center", outline.clone())?;
+            let axle = |s: &mut Session, x: f64, d: f64, z: f64, h: f64, op: &str| -> Result<()> {
+                run(
+                    s,
+                    "solid.cylinder",
+                    json!({"base":[x,0,z],"diameter":format!("{d} mm"),"height":format!("{h} mm"),"axis":[0,0,1],"operation":op}),
+                )?;
+                Ok(())
+            };
+            for x in [0., pitch] {
+                axle(s, x, roller, wall, span, "join")?;
+            }
+            plate(s, top, wall, "join", "sketch.slot.center_to_center", outline)?;
+            for x in [0., pitch] {
+                axle(s, x, pin, 0., total, "cut")?;
+            }
+            Ok(())
+        }
+    }
+}
+
 /// One part's shape, in its own frame.
 #[derive(Clone, Debug, PartialEq)]
 enum Shape {
+    Catalogue(Element),
     /// A head (round, domed or hex), a shank down −z, an optional hex socket in the head's top.
     /// `pitch` is that of a metric cosmetic thread; inch parts are built without a thread, as they
     /// always have been (#9571).
     /// `tip` is the chamfer where the thread dies out at the tip, 0 for a screw without one.
-    Screw { d: f64, pitch: Option<f64>, len: f64, head: Head, socket: Option<(f64, f64)>, tip: f64 },
+    Screw {
+        d: f64,
+        pitch: Option<f64>,
+        len: f64,
+        head: Head,
+        socket: Option<(f64, f64)>,
+        tip: f64,
+    },
     /// A hex prism with a through hole (nut), z 0…m. `chamfer` is how far the chamfer on each face
     /// reaches in from the corner, 0 for square faces.
-    Nut { d: f64, pitch: Option<f64>, s: f64, m: f64, chamfer: f64 },
+    Nut {
+        d: f64,
+        pitch: Option<f64>,
+        s: f64,
+        m: f64,
+        chamfer: f64,
+    },
     /// A ring (a washer), z 0…h.
-    Ring { d_in: f64, d_out: f64, h: f64 },
+    Ring {
+        d_in: f64,
+        d_out: f64,
+        h: f64,
+    },
     /// A spring washer: one coil of a rectangular section rising `free_height` over just under a turn.
-    SpringWasher { inner: f64, outer: f64, width: f64, thickness: f64, free_height: f64 },
+    SpringWasher {
+        inner: f64,
+        outer: f64,
+        width: f64,
+        thickness: f64,
+        free_height: f64,
+    },
     /// A shoulder screw: the ground shoulder under the head, a short thread at the tip, and the head
     /// with the round on its top edge. z = 0 is the head's bearing face, the head up to z = head_height.
     Shoulder {
@@ -1136,10 +508,23 @@ enum Shape {
     },
     /// A ball bearing's envelope, z 0…width: the land and its chamfer on both faces, and the recess
     /// between the land and the shoulder.
-    Bearing { bore: f64, outer: f64, width: f64, od_chamfer: f64, id_chamfer: f64, boundary: f64 },
+    Bearing {
+        bore: f64,
+        outer: f64,
+        width: f64,
+        od_chamfer: f64,
+        id_chamfer: f64,
+        boundary: f64,
+    },
     /// A cylinder down −z with a socket in its top (set screw), or plain (pin). `foot` is what its
     /// tip looks like: flat, rounded (a pin), or a cone or a dog point (a set screw's).
-    Rod { d: f64, pitch: Option<f64>, len: f64, socket: Option<(f64, f64)>, foot: Foot },
+    Rod {
+        d: f64,
+        pitch: Option<f64>,
+        len: f64,
+        socket: Option<(f64, f64)>,
+        foot: Foot,
+    },
 }
 
 /// What a rod's tip looks like.
@@ -1188,6 +573,13 @@ enum Head {
 /// says which family, size or length does not exist.
 fn shape(family: &str, size: &str, length: Option<f64>) -> std::result::Result<Shape, String> {
     let need = |what: &str| format!("no {what} size `{size}` (parts.library lists them)");
+    let rows = elements::rows(family);
+    if !rows.is_empty() {
+        if length.is_some() {
+            return Err(format!("choose a complete {family} size from parts.library"));
+        }
+        return rows.into_iter().find(|(id, _)| id == size.trim()).map(|(_, e)| Shape::Catalogue(e)).ok_or_else(|| need(family));
+    }
     let len = |d: f64| length.unwrap_or_else(|| default_length(d));
     Ok(match family {
         "socket_head_cap_screw" => {
@@ -1533,6 +925,10 @@ fn crowned_rod(s: &mut Session, d: f64, len: f64, crown: f64, body_name: Option<
 }
 
 fn revolve_outline(s: &mut Session, pts: &[(f64, f64)], arc: Option<(f64, f64)>, op: &str, body_name: Option<&str>) -> Result<()> {
+    revolve_angle(s, pts, arc, op, body_name, "360 deg")
+}
+
+fn revolve_angle(s: &mut Session, pts: &[(f64, f64)], arc: Option<(f64, f64)>, op: &str, body_name: Option<&str>, angle: &str) -> Result<()> {
     run(s, "sketch.create", json!({"plane": "XZ"}))?;
     let xz = |(r, z): &(f64, f64)| [*r, -*z];
     let points: Vec<[f64; 2]> = pts.iter().map(xz).collect();
@@ -1542,7 +938,7 @@ fn revolve_outline(s: &mut Session, pts: &[(f64, f64)], arc: Option<(f64, f64)>,
     }
     fix_all(s)?;
     run(s, "sketch.finish", json!({}))?;
-    run(s, "solid.revolve", json!({"axis": "y", "operation": op, "body_name": body_name}))?;
+    run(s, "solid.revolve", json!({"axis": "y", "angle": angle, "operation": op, "body_name": body_name}))?;
     Ok(())
 }
 
@@ -1692,7 +1088,9 @@ fn check_turns(family: &str, sh: &Shape, mode: ThreadMode) -> std::result::Resul
 /// as a real screw's end is.
 fn thread(s: &mut Session, mode: ThreadMode, (d, pitch): (f64, f64), at: Vec3, start: Vec3, length: Option<f64>, external: bool) -> Result<()> {
     let designation = kernel_threads::write_size(ThreadItem::IsoMetricCoarse, d, pitch)
-        .map_err(|_| bad("solid.thread", format!("no ISO metric coarse thread is {d} mm with a pitch of {pitch} mm")));
+        .or_else(|_| kernel_threads::write_size(ThreadItem::Unc, d, pitch))
+        .or_else(|_| kernel_threads::write_size(ThreadItem::Unf, d, pitch))
+        .map_err(|_| bad("solid.thread", format!("no catalogue thread is {d} mm with a pitch of {pitch} mm")));
     match mode {
         // A cosmetic thread a part can't take is left off, as it always was.
         ThreadMode::Cosmetic => {
@@ -1716,9 +1114,20 @@ fn thread(s: &mut Session, mode: ThreadMode, (d, pitch): (f64, f64), at: Vec3, s
     }
 }
 
+#[path = "parts_detail.rs"]
+pub(super) mod detail;
+
 /// The commands that draw a part's sketches. An outline has no dimension, expression or link to
 /// the model, so nothing they read of the evaluated model reaches it.
-const DRAWING: &[&str] = &["sketch.create", "sketch.line", "sketch.arc.three_point", "sketch.polygon.circumscribed", "sketch.constraint.fix"];
+const DRAWING: &[&str] = &[
+    "sketch.create",
+    "sketch.line",
+    "sketch.arc.three_point",
+    "sketch.polygon.circumscribed",
+    "sketch.slot.overall",
+    "sketch.slot.center_to_center",
+    "sketch.constraint.fix",
+];
 
 // The tests' reference: every command evaluates the design, as before #29955.
 #[cfg(test)]
@@ -1726,8 +1135,15 @@ thread_local!(static EACH_EVALUATES: std::cell::Cell<bool> = const { std::cell::
 
 /// Build a part in the active component. Each of its sketches is evaluated once, when it is
 /// finished, rather than after every command that draws it (#29955).
-fn build(s: &mut Session, family: &str, sh: &Shape, mode: ThreadMode, body_name: Option<&str>) -> Result<()> {
-    leaving_evaluation(s, DRAWING, |s| build_shape(s, family, sh, mode, body_name))
+fn build(s: &mut Session, family: &str, size: &str, level: &str, sh: &Shape, mode: ThreadMode, body_name: Option<&str>) -> Result<()> {
+    leaving_evaluation(s, DRAWING, |s| {
+        let _frame = crate::frames::local_geometry();
+        match level {
+            "simplified" => detail::simple(s, family, sh, body_name),
+            "detailed" => detail::full(s, family, size, sh, mode, body_name),
+            _ => build_shape(s, family, sh, mode, body_name),
+        }
+    })
 }
 
 /// The commands that place a part's copies and seat them. A copy and a joint place parts: the
@@ -1751,6 +1167,7 @@ fn leaving_evaluation<T>(s: &mut Session, commands: &'static [&'static str], f: 
 fn build_shape(s: &mut Session, family: &str, sh: &Shape, mode: ThreadMode, body_name: Option<&str>) -> Result<()> {
     let _frame = crate::frames::local_geometry();
     match *sh {
+        Shape::Catalogue(e) => build_element(s, family, e, body_name)?,
         Shape::Screw { d, pitch, len, head, socket, tip } => {
             let k = match head {
                 // One revolved outline: the chamfered tip, the shank, and a head whose top edge is
@@ -2005,6 +1422,10 @@ fn family_lengths(id: &str) -> Option<Vec<f64>> {
 /// A family's sizes (mm), as `parts.library` lists them: one row per size, in the sizes its
 /// own standard tables them in.
 fn family_sizes(id: &str) -> Vec<Value> {
+    let rows = elements::rows(id);
+    if !rows.is_empty() {
+        return rows.into_iter().map(|(size, e)| element_size(size, e)).collect();
+    }
     match id {
         "socket_head_cap_screw" => SHCS.iter().map(|r| json!({"size": r.0, "d": metric(r.0).map(|m| m.0), "pitch": metric(r.0).map(|m| m.1), "head_diameter": r.1, "head_height": r.2, "socket": r.3, "socket_depth": r.4})).collect(),
         "button_head_cap_screw" => BHCS
@@ -2177,6 +1598,7 @@ fn identity(family: &str, size: &str, sh: &Shape, mode: ThreadMode) -> (String, 
         "hex_cap_screw_inch" => "ASME B18.2.1",
         "hex_nut_inch" => "ASME B18.2.2",
         "washer_sae" | "washer_uss" => "ANSI B18.22.1",
+        _ if matches!(sh, Shape::Catalogue(_)) => FAMILIES.iter().find(|f| f.0 == family).map_or("", |f| f.2),
         _ => "",
     };
     let series = match family {
@@ -2227,7 +1649,8 @@ fn label(family: &str) -> &'static str {
         "hex_nut_inch" => "Hex Nut",
         "washer_sae" => "SAE Washer",
         "washer_uss" => "USS Washer",
-        _ => "Bearing",
+        "bearing" => "Bearing",
+        _ => FAMILIES.iter().find(|f| f.0 == family).map_or("Part", |f| f.1),
     }
 }
 
@@ -2393,7 +1816,8 @@ fn insert(s: &mut Session, p: &Value) -> Result<Value> {
     let hardness = hardness_param(p, cmd, &family)?;
     let property_class = property_class_param(p, cmd, &family, &sh)?;
     let grade = grade_param(p, cmd, &family)?;
-    let mode = thread_mode(p, cmd, &family, ThreadMode::Cosmetic)?;
+    let level = detail::read(s, p, None, cmd)?;
+    let mode = detail::threads(level, thread_mode(p, cmd, &family, ThreadMode::Cosmetic)?, &sh);
     check_turns(&family, &sh, mode).map_err(|e| bad(cmd, e))?;
     let auto = stack::Opts::parse(p, cmd)?;
     // A pick on a hole's rim also touches its end face: step onto the wall just inside the rim.
@@ -2464,7 +1888,8 @@ fn insert(s: &mut Session, p: &Value) -> Result<Value> {
     // Hardware is fitted to other parts: it starts free even as the design's first part (#2804).
     let c = run(s, "component.create", json!({"name": name, "grounded": false}))?;
     let (comp, occ) = (c["component"].as_u64().unwrap_or(0), c["occurrence"].as_u64().unwrap_or(0));
-    build(s, &family, &sh, mode, None)?;
+    build(s, &family, &size, level, &sh, mode, None)?;
+    detail::save(s, comp, level)?;
     let material_name = str_(p, "material").unwrap_or("Steel");
     let canonical = s.doc.material_name(material_name).ok_or_else(|| bad(cmd, format!("unknown material `{material_name}` (see material.list)")))?;
     let bodies: Vec<String> = s.model.state().bodies.iter().filter(|b| s.doc.model_body_component(b) == comp).map(|b| b.name.clone()).collect();
@@ -3461,7 +2886,9 @@ fn resize(s: &mut Session, p: &Value) -> Result<Value> {
     let same_size = canonical_size(&part.family, &size) == canonical_size(&part.family, &part.size);
     let length = length_param(p, cmd)?.or(if same_size { part.length } else { None });
     let sh = shape(&part.family, &size, length).map_err(|e| bad(cmd, e))?;
-    let mode = thread_mode(p, cmd, &part.family, ThreadMode::of(&part))?;
+    let level = detail::read(s, p, Some(comp), cmd)?;
+    let base = if level != detail::saved(s, comp) { ThreadMode::Cosmetic } else { ThreadMode::of(&part) };
+    let mode = detail::threads(level, thread_mode(p, cmd, &part.family, base)?, &sh);
     check_turns(&part.family, &sh, mode).map_err(|e| bad(cmd, e))?;
     // A feature already failing is not the resize's to answer for (#28328).
     let failing: std::collections::HashSet<u64> = s.model.results.iter().filter(|r| r.error.is_some()).map(|r| r.id).collect();
@@ -3501,7 +2928,8 @@ fn resize(s: &mut Session, p: &Value) -> Result<Value> {
     s.doc_mut().marker = Some(position);
     let active = s.active_component;
     run(s, "component.activate", json!({"component": comp}))?;
-    build(s, &part.family, &sh, mode, body_name.as_deref())?;
+    build(s, &part.family, &size, level, &sh, mode, body_name.as_deref())?;
+    detail::save(s, comp, level)?;
     let made: Vec<u64> = s.doc.features.iter().filter(|f| f.component == comp).map(|f| f.id).collect();
     let new_kinds = feature_kinds(s, &made);
     s.doc_mut().restore_feature_configuration(held, &same_kinds_map(&old_kinds, &new_kinds));
@@ -3572,6 +3000,69 @@ mod tests {
             .filter(|b| s.doc.model_body_component(b) == comp)
             .fold(solidcraft_geom::Aabb3::EMPTY, |a, b| a.union(&b.mesh().bounds()));
         (b.min, b.max)
+    }
+
+    #[test]
+    fn machine_elements_drives() {
+        for detail in ["simplified", "standard", "detailed"] {
+            let mut s = Session::default();
+            run(&mut s, "pulley.insert", json!({"detail":detail,"profile":"gt2","teeth":20,"bore_diameter":5}));
+            assert_eq!(s.model.state().bodies.len(), if detail == "detailed" { 3 } else { 1 });
+            let mut s = Session::default();
+            let gear = run(&mut s, "gear.insert", json!({"detail":detail,"module":2,"teeth":16,"bore_diameter":5}));
+            let id = gear["component"].as_u64().unwrap();
+            assert_eq!(super::detail::saved(&s, id), detail);
+            run(&mut s, "gear.edit", json!({"component":id,"detail":"standard"}));
+            assert_eq!(super::detail::saved(&s, id), "standard");
+        }
+    }
+
+    #[test]
+    fn machine_elements_levels() {
+        let all = run(&mut Session::default(), "parts.library", json!({}));
+        let mut errors = Vec::new();
+        for f in all["families"].as_array().unwrap() {
+            let family = &f["family"];
+            for level in ["simplified", "detailed"] {
+                let mut s = Session::default();
+                let p = json!({"family":family,"size":f["sizes"][0]["size"],"detail":level});
+                if let Err(e) = s.execute("parts.insert", &p) {
+                    errors.push(format!("{p} {e}"));
+                    continue;
+                }
+                let id = *s.doc.parts.keys().next().unwrap();
+                assert_eq!(super::detail::saved(&s, id), level);
+                let bodies = s.model.state().bodies.len();
+                if bodies == 0 || s.model.results.iter().any(|r| r.error.is_some()) {
+                    errors.push(format!("{p} failed feature"));
+                }
+                if family == "bearing" && level == "detailed" {
+                    assert_eq!(bodies, 3 + machine_elements::deep_groove_balls(p["size"].as_str().unwrap()).unwrap().0);
+                    run(&mut s, "parts.resize", json!({"component":id,"size":"608"}));
+                    assert_eq!(s.model.state().bodies.len(), 10);
+                    run(&mut s, "parts.resize", json!({"component":id,"detail":"standard"}));
+                    assert_eq!(s.model.state().bodies.len(), 1);
+                    assert_eq!(super::detail::saved(&s, id), "standard");
+                }
+            }
+        }
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn machine_elements_catalogue_builds_and_resizes() {
+        for &(family, _, _) in machine_elements::FAMILIES {
+            let rows = machine_elements::elements::rows(family);
+            let Some((first, _)) = rows.first() else { continue };
+            let mut s = Session::default();
+            let part = run(&mut s, "parts.insert", json!({"family":family, "size":first}));
+            assert_eq!(s.model.state().bodies.len(), 1, "{family}");
+            let last = &rows.last().unwrap().0;
+            run(&mut s, "parts.resize", json!({"component":part["component"],"size":last}));
+            assert_eq!(s.model.state().bodies.len(), 1, "{family}");
+            assert_eq!(s.doc.parts.values().next().unwrap().size, *last);
+            assert!(s.execute("parts.insert", &json!({"family":family,"size":"invalid"})).is_err());
+        }
     }
 
     /// A new size builds the part's features again under new ids: a joint picked on one of its

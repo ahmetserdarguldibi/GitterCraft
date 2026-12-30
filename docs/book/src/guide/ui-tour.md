@@ -3,11 +3,11 @@
 <img class="dark-ui" src="../media/ui-tour/window.png" alt="The SolidCraft window with the sample plate open, its parts numbered 1 to 8">
 <img class="light-ui" src="../media/ui-tour/window.light.png" alt="The SolidCraft window with the sample plate open, its parts numbered 1 to 8">
 
-**1** Title bar · **2** Toolbar · **3** Browser · **4** Viewport · **5** Axis view ·
+**1** Title bar · **2** Toolbar · **3** Browser · **4** Viewport · **5** View cube ·
 **6** Navigation bar · **7** Timeline · **8** Command search
 
 To get around the view, drag with the right button to orbit, drag with the middle button to pan
-and turn the wheel to zoom at the pointer. The house above the axis view goes back to the Home
+and turn the wheel to zoom at the pointer. The house above the view cube goes back to the Home
 view.
 
 <video src="../media/ui-tour/navigate.mp4" autoplay loop muted playsinline controls width="100%" aria-label="Orbiting the sample plate with a right drag, panning with a middle drag, zooming with the wheel, then clicking Home"></video>
@@ -166,14 +166,14 @@ view.
   setting; switching presets restores that setting. Release the modifier to stop navigating.
   Shift+click and Shift+left-drag still select. Combined Shift+Alt or Ctrl/Cmd modifiers do not
   start pointer-only navigation.
-  The axis view shows the world's X/Y/Z directions in SolidCraft's colors. Click a signed
-  axis tip to look along that axis; click the aligned tip again to look from the opposite side.
-  Drag the axis view to orbit around the view centre, with Shift for snapping. Top and bottom
+  The view cube follows the camera. Click a face marked **X**, **Y**, **Z**, **-X**, **-Y** or **-Z**
+  to look from that direction. Click the same face again to reverse the view.
+  Drag the cube to orbit around the view centre, with Shift for snapping. Top and bottom
   keep the nearest quarter-turn heading. The house, the navigation bar's Home button and a middle-button double-click in the view go
   home, framing what is shown now (Navigation › **Middle double-click** can make it Fit, which
   keeps the orientation, or turn it off).
   Interface › **OK and Cancel in the view's corner** puts a large check and cross at the view's
-  top right while a dialog or a sketch is open, and moves the axis view down below them.
+  top right while a dialog or a sketch is open, and moves the view cube down below them.
   With a dialog open they do what its OK and Cancel do (the check is grey whenever OK is); in a
   sketch without a dialog they are Finish Sketch and Cancel Sketch.
   **View angles** in the navigation bar's View menu (or Preferences › Graphics, or the
@@ -319,7 +319,7 @@ too narrow for a section's buttons, its menu lists them again.
 Interface › **Theme** lists Dark, Light and System (follows the operating system, and changes
 with it; on Linux it reads the desktop's dark or light style through the desktop portal, as
 GNOME and KDE set it), the built-in
-themes and any themes you have imported. A choice applies at once. Under the themes, **Viewport** draws the 3D view in the Light or Dark theme's colours whatever the window uses, for example the model on a light view in a dark window (**Follow theme**, the default, keeps the theme's own). **Logo** draws the SolidCraft logo at the top left in shades of the theme's accent instead of the theme's logo colours. The built-in themes are Gruvbox
+themes and any themes you have imported. A choice applies at once. Under the themes, **Viewport** draws the 3D view in the Light or Dark theme's colours whatever the window uses, for example the model on a light view in a dark window (both the window and viewport default to **Light**. Choose **Follow theme** to match the window). **Logo** draws the SolidCraft logo at the top left in shades of the theme's accent instead of the theme's logo colours. The built-in themes are Gruvbox
 (dark and light, each in hard, normal and soft contrast), SolidCraft 95, Platinum 9, Cupertino,
 Green Phosphor, Amber Phosphor, Blueprint, One Dark, Tokyo Night, Solarized Light, Nord, High
 Contrast, Graphite, Nosferatu, Catppuccin Mocha, Okibi and Akari (dark and light, from the
@@ -360,7 +360,7 @@ colours and corner radii by name:
 Colours are `#rrggbb`, or `#rrggbbaa` for translucent ones. A few colours, such as the four
 Continuity Analysis seams (`continuity`), take a list. Any colour the file leaves out keeps the
 base palette's value. `axis_x`, `axis_y` and `axis_z` colour every X, Y and Z axis: the origin,
-the view triad, the axes navigator and the Move gizmo. A file from an earlier version may set
+the view triad and the Move gizmo. A file from an earlier version may set
 `triad` or `gizmo` instead; it still reads, and those colours now go to every axis.
 
 `radii` is optional. Its six keys above accept integers from 0 to 32 in logical UI points;

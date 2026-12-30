@@ -27,6 +27,7 @@ mod gl_shader;
 mod gpu_cull;
 mod hiz;
 mod indirect;
+mod meshlets;
 pub use clouds::{CELL_SIZE, Cell, CloudFilter, CloudStyle, ColorMode, FILTERS, GpuCloud, cloud_cell};
 pub mod ground_shadow;
 mod motions;
@@ -130,6 +131,8 @@ pub struct Material {
     pub turn: Option<[[f32; 3]; 2]>,
     /// The face is a sphere about `turn`'s point: its grooves are rings of latitude about the axis.
     pub sphere: bool,
+    /// Use the camera-relative woven preview light for unpainted yarn.
+    pub yarn: bool,
 }
 
 /// Texel rows a palette row of materials takes in the material texture ([`Material::texels`]).
@@ -148,6 +151,7 @@ impl Material {
             two_sided: false,
             turn: None,
             sphere: false,
+            yarn: false,
         }
     }
 
@@ -156,7 +160,18 @@ impl Material {
     fn texels(&self) -> [[f32; 4]; MATERIAL_TEXEL_ROWS as usize] {
         let [at, along] = self.turn.unwrap_or_default();
         [
-            [self.base[0], self.base[1], self.base[2], if self.pbr { 1.0 } else { 0.0 }],
+            [
+                self.base[0],
+                self.base[1],
+                self.base[2],
+                if self.yarn {
+                    2.0
+                } else if self.pbr {
+                    1.0
+                } else {
+                    0.0
+                },
+            ],
             [self.metallic, self.roughness, self.ior, if self.two_sided { 1.0 } else { 0.0 }],
             [
                 at[0],
@@ -2302,6 +2317,7 @@ fn spatial_cells(bodies: &[BodySpan]) -> Vec<SpatialCell> {
 /// its `Arc` comes back, so an opacity class change uploads nothing for a class drawn by runs.
 #[derive(Clone)]
 struct BlockGpu {
+    meshlets: std::sync::OnceLock<Vec<std::sync::OnceLock<Vec<meshlets::Cluster>>>>,
     cells: std::sync::OnceLock<Vec<SpatialCell>>,
     bytes: Arc<BlockBytes>,
     vertices: Option<wgpu::Buffer>,
@@ -2409,7 +2425,21 @@ impl BlockGpu {
         };
         let lines = keep(old.as_ref(), |b| &b.lines, |b| b.lines.as_ref()).or_else(|| fresh(&bytes.lines, "sc_block_lines"));
         let hidden = keep(old.as_ref(), |b| &b.hidden, |b| b.hidden.as_ref()).or_else(|| fresh(&bytes.hidden, "sc_block_hidden"));
-        BlockGpu { cells: Default::default(), bytes, vertices, opaque, closed, glass, faded, pbr, lines, hidden, culled: None, visible_opaque: None }
+        BlockGpu {
+            meshlets: Default::default(),
+            cells: Default::default(),
+            bytes,
+            vertices,
+            opaque,
+            closed,
+            glass,
+            faded,
+            pbr,
+            lines,
+            hidden,
+            culled: None,
+            visible_opaque: None,
+        }
     }
 
     fn class(&self, class: TriClass) -> Option<&ClassGpu> {
@@ -3261,6 +3291,39 @@ impl Batches {
         let faces = occlusion.zip(coarse_size).map(|(v, s)| cell_occlusion::faces(self, v, s)).unwrap_or_default();
         for block in self.blocks.values_mut() {
             // Each body where its motion draws it.
+            let cull_body = |hidden: &mut Vec<std::ops::Range<u32>>, index: usize, body: &BodySpan, skip: bool| {
+                let rows = motions.of(body.motion);
+                let bounds = PlacedBox::new(rows, &body.bounds, vp);
+                if skip || !bounds.in_view() {
+                    hidden.push(body.vertices.clone());
+                } else if body.vertices.len() >= 3 * 4096
+                    && !bounds.corners.is_some_and(|corners| corners.iter().all(|[x, y, z, w]| x.abs() <= *w && y.abs() <= *w && *z >= 0. && z <= w))
+                {
+                    // Avoid reading the entire vertex buffer on a fit-to-view
+                    // or for a neighbouring body that is never clipped.
+                    let groups = block.meshlets.get_or_init(|| block.bytes.bodies.iter().map(|_| Default::default()).collect());
+                    let Some(slot) = groups.get(index) else { return };
+                    let parts = slot.get_or_init(|| {
+                        meshlets::partition(body.vertices.clone(), |i| {
+                            let at = (i as usize).checked_mul(TRI_SIZE)?;
+                            let bytes = block.bytes.vertices.get(at..at.checked_add(12)?)?;
+                            let [x, y, z] = bytes.as_chunks::<4>().0 else { return None };
+                            Some([*x, *y, *z].map(f32::from_le_bytes))
+                        })
+                    });
+                    for part in parts {
+                        if !placed_box_in_view(&rows, &part.bounds, vp) {
+                            if let Some(last) = hidden.last_mut()
+                                && last.end == part.vertices.start
+                            {
+                                last.end = part.vertices.end;
+                            } else {
+                                hidden.push(part.vertices.clone());
+                            }
+                        }
+                    }
+                }
+            };
             let hidden = if let Some(size) = coarse_size {
                 let cells = block.cells.get_or_init(|| spatial_cells(&block.bytes.bodies));
                 let mut hidden = Vec::new();
@@ -3273,17 +3336,19 @@ impl Batches {
                             !faces.is_empty() && cell_occlusion::hidden(&faces, v, &PlacedBox::new(rows, &cell.bounds, &v.vp), size)
                         });
                     for &index in &cell.members {
-                        if let Some(body) = block.bytes.bodies.get(index)
-                            && (skip || !placed_box_in_view(&rows, &body.bounds, vp))
-                        {
-                            hidden.push(body.vertices.clone());
+                        if let Some(body) = block.bytes.bodies.get(index) {
+                            cull_body(&mut hidden, index, body, skip);
                         }
                     }
                 }
                 hidden.sort_unstable_by_key(|r| r.start);
                 hidden
             } else {
-                block.bytes.bodies.iter().filter(|b| !placed_box_in_view(&motions.of(b.motion), &b.bounds, vp)).map(|b| b.vertices.clone()).collect()
+                let mut hidden = Vec::new();
+                for (index, body) in block.bytes.bodies.iter().enumerate() {
+                    cull_body(&mut hidden, index, body, false);
+                }
+                hidden
             };
             let culled = (!hidden.is_empty()).then(|| {
                 [TriClass::Opaque, TriClass::Glass, TriClass::Faded, TriClass::Pbr].map(|class| runs_without(block.bytes.runs(class), &hidden))
@@ -7177,10 +7242,28 @@ mod tests {
         use super::*;
         let mut palette = Palette::with_stable(vec![[10, 20, 30, 255]]);
         // The finish entry 0 already has: the face's own finish is another one.
-        let held =
-            Material { base: [0.1, 0.1, 0.1], metallic: 0.0, roughness: 0.5, ior: 1.5, pbr: true, two_sided: false, turn: None, sphere: false };
-        let finish =
-            Material { base: [0.2, 0.3, 0.4], metallic: 1.0, roughness: 0.1, ior: 1.5, pbr: true, two_sided: false, turn: None, sphere: false };
+        let held = Material {
+            base: [0.1, 0.1, 0.1],
+            metallic: 0.0,
+            roughness: 0.5,
+            ior: 1.5,
+            pbr: true,
+            two_sided: false,
+            turn: None,
+            sphere: false,
+            yarn: false,
+        };
+        let finish = Material {
+            base: [0.2, 0.3, 0.4],
+            metallic: 1.0,
+            roughness: 0.1,
+            ior: 1.5,
+            pbr: true,
+            two_sided: false,
+            turn: None,
+            sphere: false,
+            yarn: false,
+        };
         palette.set_material(PaletteIndex(0), held);
         let before = palette.materials()[0];
         assert_ne!(before, finish, "the test writes another finish");
@@ -7860,6 +7943,15 @@ mod tests {
             return;
         }
         assert!(super::tessellation(&adapter, &device, &queue, crate::SHADER, true).is_none());
+    }
+
+    #[test]
+    fn yarn_lighting_has_a_distinct_material_tag() {
+        use super::Material;
+        let tag = |m: Material| m.texels()[0][3];
+        assert_eq!(tag(Material::default()), 0.);
+        assert_eq!(tag(Material { pbr: true, ..Material::default() }), 1.);
+        assert_eq!(tag(Material { yarn: true, ..Material::default() }), 2.);
     }
 
     /// The viewport shader parses and validates (a bad shader would only fail at run time).
@@ -8965,8 +9057,17 @@ mod glass_tests {
             let mut b = BlockBuilder::default();
             // In z = 0, its normal away from the eye at +Z.
             b.triangle([[-20.0, -20.0, 0.0], [20.0, -20.0, 0.0], [0.0, 20.0, 0.0]], [[0.0, 0.0, -1.0]; 3], PaletteIndex(0), TriClass::Pbr);
-            let material =
-                Material { base: [0.6, 0.6, 0.6], metallic: 0.0, roughness: 0.6, ior: 1.5, pbr: true, two_sided, turn: None, sphere: false };
+            let material = Material {
+                base: [0.6, 0.6, 0.6],
+                metallic: 0.0,
+                roughness: 0.6,
+                ior: 1.5,
+                pbr: true,
+                two_sided,
+                turn: None,
+                sphere: false,
+                yarn: false,
+            };
             GpuScene {
                 palette: Arc::new(Palette::with_stable(vec![[150, 150, 150, 255]]).with_materials(vec![material])),
                 blocks: vec![SceneBlock { key: 3, bytes: b.freeze() }],
@@ -9023,6 +9124,7 @@ mod glass_tests {
             two_sided: false,
             turn: None,
             sphere: false,
+            yarn: false,
         };
         let scene = |m: Material| GpuScene {
             palette: Arc::new(Palette::with_stable(vec![[180, 120, 70, 255]]).with_materials(vec![m])),

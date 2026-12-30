@@ -5001,6 +5001,21 @@ impl Document {
         Ok(mat_mul(&t, &f))
     }
 
+    /// The outside of the round face a circle origin is on, in the world: its axis, radius and ends.
+    pub fn origin_shaft(&self, st: &ModelState, o: &JointOrigin) -> Result<cad_geom::gear_pair::ShaftSpan> {
+        let face = circle_at(self, st, o)?;
+        if face.internal {
+            return Err(DocError::Invalid("the round face is the inside of a hole, not the outside of a shaft".into()));
+        }
+        let t = if o.occurrence == 0 { crate::IDENTITY } else { occurrence_world(self, o.occurrence) };
+        Ok(cad_geom::gear_pair::ShaftSpan {
+            point: crate::apply_point(&t, face.axis_point),
+            axis: crate::apply_vector(&t, *face.axis),
+            radius: face.radius,
+            ends: [face.start, face.end],
+        })
+    }
+
     /// The radius of the round face a circle origin is on (mm; an error when it is on none).
     pub fn origin_radius(&self, st: &ModelState, o: &JointOrigin) -> Result<f64> {
         circle_at(self, st, o).map(|c| c.radius)

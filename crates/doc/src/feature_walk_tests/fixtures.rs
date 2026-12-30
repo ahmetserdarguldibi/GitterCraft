@@ -273,6 +273,10 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
             json!({"type": "coil", "base": ["coil_profile.x", "coil_profile.y", "coil_profile.z"], "sketch": 1, "profiles": {"type": "indices", "indices": [0]}, "pitch": "coil_profile.pitch", "turns": "coil_profile.turns"}),
         ),
         (
+            "structure",
+            json!({"type":"structure","body":"B","face":[0,0,0],"family":"weaven","pattern":"Twill","axis":"Z","blend":"","section":"Round","plies":1,"heights":[],"gap":"gap","sampling":"sampling","wall":"wall","wire_width":"wire_width","offset_u":"offset_u","offset_v":"offset_v","level":"level","density":"density","density_end":"density_end","pitch":"pitch","thickness":"thickness","skin":"skin","angle":"angle","start":"start","end":"end","gradient":"gradient"}),
+        ),
+        (
             "cell_grid",
             json!({"type": "cell_grid", "sketch": 1, "profiles": {"type": "indices", "indices": [0]}, "sides": "cell_grid.sides", "size": "cell_grid.size", "web": "cell_grid.web", "angle": "cell_grid.angle", "margin": "cell_grid.margin", "anchor": ["cell_grid.x", "cell_grid.y", "cell_grid.z"], "depth": "cell_grid.depth"}),
         ),

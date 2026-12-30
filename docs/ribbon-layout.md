@@ -2,7 +2,7 @@
 
 The UI layout in `crates/ui-egui/src/workspace.rs` maps the original engine registry placements into ribbon sections. `docs/features.md` continues to document registry placements; command registrations and ids are unchanged.
 
-Shown by default, in order: MODEL, SURFACE, ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW, SHEET METAL, WELDMENTS. Click the **+** after the tabs, right-click a tab or empty toolbar space, or open Preferences › Interface › **Toolbar tabs** to show or hide them. All existing tabs stay on by default. The per-user `hidden_toolbar_tabs` preference lists the tabs hidden; newly added tabs show automatically. Hiding a tab preserves its customised buttons, commands in search and shortcuts. Hiding the selected tab selects MODEL, or the first tab still shown. Every tab can be hidden: the **+** remains, with a hint explaining how to restore them.
+Shown by default, in order: MODEL, GEAR, SURFACE, ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW, SHEET METAL, WELDMENTS. Click the **+** after the tabs, right-click a tab or empty toolbar space, or open Preferences › Interface › **Toolbar tabs** to show or hide them. All existing tabs stay on by default. The per-user `hidden_toolbar_tabs` preference lists the tabs hidden; newly added tabs show automatically. Hiding a tab preserves its customised buttons, commands in search and shortcuts. Hiding the selected tab selects MODEL, or the first tab still shown. Every tab can be hidden: the **+** remains, with a hint explaining how to restore them.
 
 SKETCH appears during sketch editing; with Preferences › Interface › **Keep the Sketch tab shown** (`sketch_tab_always`, #7904) it stays right after MODEL all the time, and outside a sketch the tools in its CREATE and REFERENCE sections open Create Sketch first and then start in the new sketch. Hidden tabs stay hidden when creating features, opening designs, selecting bodies or undoing changes. When shown, SHEET METAL takes the contextual style and selects itself when the selected body (or the last body of the active component) has evaluated sheet-metal data. When shown, WELDMENTS selects itself when that body is a frame member, keeping the ordinary tab look (sheet metal comes first). Entering a context selects its tab; the other tabs remain available. RENDER belongs to the Render workspace.
 
@@ -16,6 +16,12 @@ SKETCH appears during sketch editing; with Preferences › Interface › **Keep 
 | MODEL | ARRANGE | **`solid.move`**, **`solid.mirror`**, **`solid.pattern.rectangular`**, `solid.align`, `solid.pattern.circular`, `solid.pattern.path` |
 | MODEL | CONFIGURE | **`parameters.change`**, **`config.table`**, `config.configure` |
 | MODEL | CONSTRUCT | **`construct.plane.offset`**, `construct.plane.at_angle`, `construct.axis.through_cylinder`, `construct.axis.normal_to_face`, `construct.axis.two_planes`, `construct.axis.two_points`, `construct.axis.edge`, `construct.point.vertex`, `construct.point.two_edges`, `construct.point.three_planes`, `construct.point.center`, `construct.point.edge_plane`, `construct.point.along_path`, `construct.plane.midplane`, `construct.plane.two_edges`, `construct.plane.three_points`, `construct.plane.tangent`, `construct.plane.along_path`, `construct.plane.perpendicular` |
+| GEAR | CREATE | **`gear.spur`**, **`gear.helical`**, **`gear.herringbone`**, **`gear.ring`**, `pulley.insert` |
+| GEAR | MODIFY | **`gear.edit`** |
+| GEAR | JOINTS | **`joint.gear`**, `joint.rack_pinion` |
+| GEAR | SHAFT | **`gear.shaft.assign`**, **`gear.shaft.remove`** |
+| GEAR | GEARS | **`gear.pair.create`**, **`gear.pair.update`** |
+| GEAR | CHECK | **`joint.drive`**, **`inspect.interference`** |
 | SURFACE | SKETCH | **`sketch.create`** |
 | SURFACE | CREATE | **`surface.extrude`**, **`surface.revolve`**, **`surface.sweep`**, **`surface.loft`**, `surface.boundary`, `surface.patch`, `surface.offset`, `surface.midsurface`, `surface.ruled`, `surface.blend`, `surface.offset_curve` |
 | SURFACE | EDIT | **`surface.trim`**, **`surface.untrim`**, **`surface.extend`**, **`surface.stitch`**, `surface.unstitch`, `surface.reverse_normal`, `surface.fair`, `surface.fillet`, `surface.chamfer`, `surface.match` |

@@ -269,7 +269,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "tools: [body]; ",
             "operation?: join|cut|intersect; ",
             "touching?: separate|one_body (what a join makes of pieces that share no face: separate, the default, makes each piece that touches another only along an edge or at a point a body of its own and keeps pieces that touch nothing in one body; one_body keeps every piece in one body); ",
-            "keep_tools?: bool; ",
+            "keep_tools?: bool (in a hybrid design, combining with any grid creates a new grid named by body_name and always retains all inputs); ",
             "offset?: expr (cut only: each tool is grown this far along its faces' outward normals before it cuts, so the cut leaves that clearance round it; negative: shrunk, for a press fit; the tool bodies themselves are not changed; default 0); ",
             "offset_edges?: sharp|round (with offset: sharp, the default, extends the grown faces until they meet; round rounds each edge between two grown faces, convex for a positive offset and concave for a negative one, so with the offset as the radius the clearance is the same everywhere); ",
             "offset_faces?: [[x,y,z] points on tool faces] (with offset: only these faces move, the faces round them extended or trimmed to meet them; the other faces, and tools with none of them, cut as they are; default: every face of every tool); ",
@@ -3462,6 +3462,18 @@ pub(crate) fn edge_reach(size: f64) -> f64 {
 /// means is decided on the exact curves.
 pub(super) fn edge_points(s: &Session, p: &Value, cmd: &str) -> Result<EdgePicks> {
     let a = p.get("edges").and_then(Value::as_array).ok_or_else(|| bad(cmd, "`edges` must be a list"))?;
+    let grid_body = str_(p, "body").filter(|b| s.doc.supports_voxels() && s.model.state().body(b).is_some_and(|m| m.voxel.is_some()));
+    if matches!(cmd, "solid.fillet" | "solid.chamfer") && (s.doc.modeling_mode == Some(solidcraft_doc::ModelingMode::Voxel) || grid_body.is_some()) {
+        let body = grid_body;
+        if !a.is_empty()
+            || body.is_none()
+            || p.as_object()
+                .is_some_and(|obj| obj.keys().any(|k| !matches!(k.as_str(), "body" | "edges" | "name" | "radius" | "distance" | "component")))
+        {
+            return Err(bad(cmd, "Select one whole grid body, empty edges and a single corner size"));
+        }
+        return Ok(EdgePicks { points: Vec::new(), body: body.map(str::to_owned) });
+    }
     if a.is_empty() || a.len() > 1000 {
         return Err(bad(cmd, "select 1…1000 edges"));
     }
@@ -4590,10 +4602,15 @@ fn combine(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(bad(cmd, "`offset_radius` must be positive"));
         }
     }
-    let keep_tools = bool_(p, "keep_tools").unwrap_or(false);
-    // A body that is one of several placements of a part is made independent first, so the
-    // combine takes this placement only.
-    let (target, tools, made_independent) = separate_placements(s, cmd, &target, tools, keep_tools, op == Operation::Join)?;
+    // A derived grid reads the inputs without changing their geometry or separating shared parts.
+    let derive_grid = s.doc.modeling_mode == Some(solidcraft_doc::ModelingMode::Hybrid) && {
+        let state = s.model.state();
+        let is_grid = |name: &str| state.body(name).is_some_and(|b| b.voxel.is_some());
+        is_grid(&target) || resolved_body_names(s, &tools, &tool_features).iter().any(|name| is_grid(name))
+    };
+    let keep_tools = derive_grid || bool_(p, "keep_tools").unwrap_or(false);
+    let (target, tools, made_independent) =
+        if derive_grid { (target, tools, Vec::new()) } else { separate_placements(s, cmd, &target, tools, keep_tools, op == Operation::Join)? };
     // The copies now precede the suppressed Combine. Its replacement and any transfer
     // of the result to a new component belong after that slot.
     if let Some(at) = s.redefining.and_then(|id| s.doc.feature_index(id)) {
@@ -4628,7 +4645,12 @@ fn combine(s: &mut Session, p: &Value) -> Result<Value> {
     if bool_(p, "new_component").unwrap_or(false) {
         let name = str_(p, "component_name").map(str::to_string).unwrap_or_else(|| format!("{target} Combined"));
         let c = s.execute("component.create", &json!({"name": name, "activate": false}))?;
-        super::component::transfer_constructor_result(s, &json!({"bodies": [target], "component": c["component"]}))?;
+        let result = if derive_grid {
+            out["created_bodies"].get(0).and_then(Value::as_str).ok_or_else(|| bad(cmd, "Missing hybrid grid result"))?
+        } else {
+            &target
+        };
+        super::component::transfer_constructor_result(s, &json!({"bodies": [result], "component": c["component"]}))?;
         out["component"] = c["component"].clone();
     }
     Ok(out)

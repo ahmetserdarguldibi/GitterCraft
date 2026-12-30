@@ -306,7 +306,7 @@ impl PaletteArena {
     pub fn set_material(&mut self, slot: PaletteIndex, m: Material) {
         let at = slot.0 as usize;
         if at >= self.materials.len() {
-            if !m.pbr || at >= self.entries.len() {
+            if !(m.pbr || m.yarn) || at >= self.entries.len() {
                 return;
             }
             self.materials.resize(at + 1, Material::default());
@@ -349,6 +349,16 @@ impl PaletteArena {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn yarn_is_visible_without_any_authored_finishes() {
+        let mut arena = PaletteArena::default();
+        let slot = arena.body("Network", 1).face(0);
+        arena.set_material(slot, Material { yarn: true, ..Default::default() });
+        assert!(arena.materials()[slot.0 as usize].yarn);
+        arena.set_material(slot, Material::default());
+        assert!(!arena.materials()[slot.0 as usize].yarn);
+    }
 
     /// Only a mesh body asks for a triangle-line slot: a solid's slots are as many as before.
     /// The slot is taken once, follows a rename, moves with its body and is never the stand-in.

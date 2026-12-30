@@ -1,0 +1,74 @@
+{
+  "en": {
+    "ui.texture.engrave": "Engrave",
+    "ui.texture.equation": "Equation (u, v)",
+    "ui.texture.offset_u": "U offset",
+    "ui.texture.offset_v": "V offset",
+    "ui.texture.raise": "Raise",
+    "ui.texture.source": "Source"
+  },
+  "tr": {
+    "ui.texture.engrave": "Oyma",
+    "ui.texture.equation": "Denklem (u, v)",
+    "ui.texture.offset_u": "U kayma",
+    "ui.texture.offset_v": "V kayma",
+    "ui.texture.raise": "Kabartma",
+    "ui.texture.source": "Kaynak"
+  },
+  "ar": {
+    "ui.texture.engrave": "حفر",
+    "ui.texture.equation": "معادلة (u, v)",
+    "ui.texture.offset_u": "إزاحة U",
+    "ui.texture.offset_v": "إزاحة V",
+    "ui.texture.raise": "إبراز",
+    "ui.texture.source": "المصدر"
+  },
+  "he": {
+    "ui.texture.engrave": "חריטה",
+    "ui.texture.equation": "משוואה (u, v)",
+    "ui.texture.offset_u": "היסט U",
+    "ui.texture.offset_v": "היסט V",
+    "ui.texture.raise": "הבלטה",
+    "ui.texture.source": "מקור"
+  },
+  "de": {
+    "ui.texture.engrave": "Gravieren",
+    "ui.texture.equation": "Gleichung (u, v)",
+    "ui.texture.offset_u": "U-Versatz",
+    "ui.texture.offset_v": "V-Versatz",
+    "ui.texture.raise": "Erhöhen",
+    "ui.texture.source": "Quelle"
+  },
+  "ja": {
+    "ui.texture.engrave": "彫り込み",
+    "ui.texture.equation": "方程式 (u, v)",
+    "ui.texture.offset_u": "U オフセット",
+    "ui.texture.offset_v": "V オフセット",
+    "ui.texture.raise": "浮き出し",
+    "ui.texture.source": "ソース"
+  },
+  "ko": {
+    "ui.texture.engrave": "음각",
+    "ui.texture.equation": "수식 (u, v)",
+    "ui.texture.offset_u": "U 오프셋",
+    "ui.texture.offset_v": "V 오프셋",
+    "ui.texture.raise": "양각",
+    "ui.texture.source": "소스"
+  },
+  "vi": {
+    "ui.texture.engrave": "Khắc chìm",
+    "ui.texture.equation": "Phương trình (u, v)",
+    "ui.texture.offset_u": "Độ lệch U",
+    "ui.texture.offset_v": "Độ lệch V",
+    "ui.texture.raise": "Đắp nổi",
+    "ui.texture.source": "Nguồn"
+  },
+  "zh": {
+    "ui.texture.engrave": "雕刻",
+    "ui.texture.equation": "方程 (u, v)",
+    "ui.texture.offset_u": "U 偏移",
+    "ui.texture.offset_v": "V 偏移",
+    "ui.texture.raise": "凸起",
+    "ui.texture.source": "来源"
+  }
+}

@@ -183,7 +183,7 @@ fn material_outlines(profiles: &[solidcraft_sketch::Profile]) -> Vec<Vec<String>
 
 /// A length key: `None` when absent, else its value in mm, refused when it doesn't evaluate as a
 /// finite length.
-fn length(s: &Session, p: &Value, k: &str, cmd: &str) -> Result<Option<f64>> {
+pub(super) fn length(s: &Session, p: &Value, k: &str, cmd: &str) -> Result<Option<f64>> {
     let Some(e) = expr(p, k) else {
         return match p.get(k) {
             None | Some(Value::Null) => Ok(None),

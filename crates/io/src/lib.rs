@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod airfoil;
+pub mod ald;
 pub mod blend;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[allow(dead_code)]
@@ -167,10 +168,13 @@ pub mod test_support {
     pub use crate::dxf_out::DxfEntity;
     pub use crate::dxf_out::DxfLayer;
     pub use crate::dxf_out::legacy_dxf_baseline;
+    #[cfg(any(test, feature = "test-support"))]
+    pub use crate::npz::test_data::fixture as npz_fixture;
 }
 mod threemf;
 pub mod urdf;
 pub mod vfs;
+pub mod vtu;
 
 pub use airfoil::Airfoil;
 pub use airfoil::AirfoilFormat;
@@ -266,6 +270,7 @@ pub use svg_out::SvgShape;
 pub use svg_out::svg_unit;
 pub use svg_out::write_svg;
 mod gltf_in;
+pub mod grid_surface;
 pub use gltf_in::GltfImport;
 pub use gltf_in::Loader;
 pub use gltf_in::MeshPlan;
@@ -300,6 +305,7 @@ pub use kicad_in::kicad_file_thickness;
 pub use kicad_in::parse_kicad_board;
 pub use kicad_in::parse_kicad_board_with;
 pub use kicad_in::read_kicad;
+mod npz;
 mod obj;
 pub use mjcf::{MjcfOptions, MjcfPackage, mjcf, mjcf_with};
 pub use obj::read_obj;
@@ -948,7 +954,9 @@ pub fn native_records_import_feature(design_name: &str, bodies: &[solidcraft_ker
     let _span = solidcraft_profile::span("import", "native_records_import_feature");
     let (records, imp) = solidcraft_kernel::records_from_bodies(design_name, bodies)?;
     design::check_step_importable_bytes(solidcraft_kernel::records_digest(&records)?.bytes)?;
-    if imp.bodies.is_empty() {
+    // A voxel-only link intentionally has zero native records. Its
+    // companion MeshImport carries the bodies in the same component.
+    if !bodies.is_empty() && imp.bodies.is_empty() {
         return Err(IoError::Invalid(format!("{file}: no bodies could be made of this file")));
     }
     let stem = std::path::Path::new(file)
@@ -981,13 +989,13 @@ pub fn native_records_import_feature(design_name: &str, bodies: &[solidcraft_ker
     })
 }
 
-/// Is this a mesh file we import (`.3mf`, `.stl`, `.obj`, `.glb`, `.gltf`, or OpenUSD's `.usd`,
+/// Is this a mesh file we import (`.npz`, `.3mf`, `.stl`, `.obj`, `.glb`, `.gltf`, or OpenUSD's `.usd`,
 /// `.usda`, `.usdc` and `.usdz`, any case)?
 pub fn is_mesh_path(path: &str) -> bool {
     std::path::Path::new(path)
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| ["3mf", "stl", "obj", "glb", "gltf"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+        .is_some_and(|e| ["3mf", "stl", "obj", "glb", "gltf", "npz"].iter().any(|x| e.eq_ignore_ascii_case(x)))
         || is_usd_path(path)
 }
 
@@ -1022,7 +1030,20 @@ pub fn mesh_import_feature_in_prepared(
     file: &str,
     mm_per_unit: f64,
 ) -> Result<(MeshFeature, Option<solidcraft_doc::PreparedMeshImport>)> {
+    mesh_import_member_in_prepared(bytes, file, mm_per_unit, None)
+}
+
+/// Read a mesh, optionally selecting one named point/face pair in a local atlas.
+pub fn mesh_import_member_in_prepared(
+    bytes: &[u8],
+    file: &str,
+    mm_per_unit: f64,
+    atlas_member: Option<&str>,
+) -> Result<(MeshFeature, Option<solidcraft_doc::PreparedMeshImport>)> {
     let _span = solidcraft_profile::span("import", "mesh_import_feature");
+    if atlas_member.is_some() && !file.to_ascii_lowercase().ends_with(".npz") {
+        return Err(IoError::Invalid("An atlas member requires an NPZ file".into()));
+    }
     if !mm_per_unit.is_finite() || mm_per_unit <= 0.0 {
         return Err(IoError::Invalid("the unit must be a positive number of millimetres".into()));
     }
@@ -1052,7 +1073,10 @@ pub fn mesh_import_feature_in_prepared(
     let path = std::path::Path::new(file);
     let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "Mesh".into());
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    let (mut objects, warnings) = if ext == "obj" {
+    let (mut objects, warnings) = if ext == "npz" {
+        own_units("Gitterburg NPZ")?;
+        (vec![npz::read(bytes, &stem, atlas_member)?], Vec::new())
+    } else if ext == "obj" {
         obj::read_obj(bytes, &stem)?
     } else if ext == "ply" {
         ply::read_ply_mesh(bytes, &stem)?
@@ -1087,13 +1111,13 @@ pub fn mesh_import_feature_in_prepared(
     // Drop the decoded arrays before building a body from the packed arrays.
     let mut meshes: Vec<_> = objects
         .into_iter()
-        .map(|object| solidcraft_doc::MeshData {
-            name: object.name,
-            positions: object.positions.into_iter().flat_map(<[f64; 3]>::from).collect(),
-            triangles: object.triangles.into_iter().flatten().collect(),
-            color: object.color,
-            corner_normals: object.corner_normals.into_iter().flatten().flat_map(<[f64; 3]>::from).collect(),
-            fan_diagonals: object.fan_diagonals.into_iter().flatten().collect(),
+        .map(|MeshObject { name, positions, triangles, color, corner_normals, fan_diagonals, .. }| solidcraft_doc::MeshData {
+            name,
+            positions: positions.into_iter().flat_map(<[f64; 3]>::from).collect(),
+            triangles: triangles.into_iter().flatten().collect(),
+            color,
+            corner_normals: corner_normals.into_iter().flatten().flat_map(<[f64; 3]>::from).collect(),
+            fan_diagonals: fan_diagonals.into_iter().flatten().collect(),
         })
         .collect();
     // Check every mesh now, so the command fails rather than the timeline.
@@ -1606,33 +1630,115 @@ pub fn mass_properties(b: &solidcraft_kernel::Body) -> Result<Option<MassPropert
 pub fn stl_binary(meshes: &[Mesh], name: &str) -> Vec<u8> {
     let n: usize = meshes.iter().map(|m| m.triangles.len()).sum();
     let mut out = Vec::with_capacity(84 + n * 50);
-    let mut header = format!("SolidCraft STL {name}").into_bytes();
-    header.resize(80, b' ');
-    out.extend_from_slice(&header);
-    out.extend_from_slice(&0u32.to_le_bytes());
-    let f32_bits = |v: Vec3| v.to_f32().map(|c| (c + 0.0).to_bits());
+    out.extend_from_slice(&stl_header(name, 0));
     let mut written = 0u32;
-    for m in meshes {
-        for t in &m.triangles {
-            let Some([a, b, c]) = m.tri(t) else { continue };
-            let (ka, kb, kc) = (f32_bits(a), f32_bits(b), f32_bits(c));
-            if ka == kb || kb == kc || kc == ka {
-                continue;
-            }
-            let nrm = (b - a).cross(c - a).normalized().unwrap_or_default();
-            for v in [nrm, a, b, c] {
-                for x in v.to_f32() {
-                    out.extend_from_slice(&x.to_le_bytes());
-                }
-            }
-            out.extend_from_slice(&[0, 0]);
-            written = written.saturating_add(1);
-        }
+    for facet in stl_facets(meshes) {
+        out.extend_from_slice(&facet);
+        written = written.saturating_add(1);
     }
     if let Some(count) = out.get_mut(80..84) {
         count.copy_from_slice(&written.to_le_bytes());
     }
     out
+}
+
+fn stl_header(name: &str, count: u32) -> Vec<u8> {
+    let mut header = format!("SolidCraft STL {name}").into_bytes();
+    header.resize(80, b' ');
+    header.extend_from_slice(&count.to_le_bytes());
+    header
+}
+
+fn stl_facets(meshes: &[Mesh]) -> impl Iterator<Item = [u8; 50]> + '_ {
+    let f32_bits = |v: Vec3| v.to_f32().map(|c| (c + 0.0).to_bits());
+    meshes.iter().flat_map(move |m| {
+        m.triangles.iter().filter_map(move |t| {
+            let [a, b, c] = m.tri(t)?;
+            let (ka, kb, kc) = (f32_bits(a), f32_bits(b), f32_bits(c));
+            if ka == kb || kb == kc || kc == ka {
+                return None;
+            }
+            let nrm = (b - a).cross(c - a).normalized().unwrap_or_default();
+            let mut facet = [0; 50];
+            for (dst, x) in facet.chunks_exact_mut(4).zip([nrm, a, b, c].into_iter().flat_map(|v| v.to_f32())) {
+                dst.copy_from_slice(&x.to_le_bytes());
+            }
+            Some(facet)
+        })
+    })
+}
+
+/// Dual contours have already passed incidence and area checks at STL precision.
+pub fn write_dual_stl(path: &std::path::Path, mesh: &Mesh) -> std::io::Result<usize> {
+    use std::io::Write as _;
+    let meshes = std::slice::from_ref(mesh);
+    let count = mesh.triangles.len();
+    let invalid = || std::io::Error::other("Invalid dual STL facet count");
+    let n = u32::try_from(count).map_err(|_| invalid())?;
+    let bytes = count.checked_mul(50).and_then(|v| v.checked_add(84)).ok_or_else(invalid)?;
+    safe_write::export_stream(
+        path,
+        || Ok(stl_binary(meshes, "Voxel/Grid")),
+        |file| {
+            let mut out = std::io::BufWriter::with_capacity(256 * 1024, file);
+            out.write_all(&stl_header("Voxel/Grid", n))?;
+            let watch = solidcraft_kernel::watch::current();
+            let mut done = 0;
+            for facet in stl_facets(meshes) {
+                if done % 4096 == 0
+                    && let Some(w) = &watch
+                {
+                    if w.cancelled() {
+                        return Err(std::io::ErrorKind::Interrupted.into());
+                    }
+                    w.progress("writing", 84 + done * 50, bytes);
+                }
+                out.write_all(&facet)?;
+                done += 1;
+            }
+            if done != count {
+                return Err(invalid());
+            }
+            out.flush()
+        },
+    )?;
+    Ok(bytes)
+}
+
+/// Write the scalar grid without retaining a second, serialized volume.
+pub fn write_grid_nrrd(path: &std::path::Path, grid: &cad_geom::structures::voxel::Volume) -> std::io::Result<usize> {
+    use std::io::Write as _;
+    let header = grid.nrrd_header();
+    let (count, mut samples) = grid.scalar_samples();
+    let bytes = count.checked_mul(4).and_then(|n| n.checked_add(header.len())).ok_or_else(|| std::io::Error::other("Grid export size overflow"))?;
+    safe_write::export_stream(
+        path,
+        || grid.nrrd().map_err(std::io::Error::other),
+        |file| {
+            file.write_all(&header)?;
+            let watch = solidcraft_kernel::watch::current();
+            let mut block = Vec::new();
+            block.try_reserve_exact(256 * 1024).map_err(std::io::Error::other)?;
+            let mut done = header.len();
+            for _ in 0..count.div_ceil(65536) {
+                if watch.as_ref().is_some_and(|w| w.cancelled()) {
+                    return Err(safe_write::cancelled_error());
+                }
+                block.clear();
+                block.extend(samples.by_ref().take(65536).flat_map(f32::to_le_bytes));
+                file.write_all(&block)?;
+                done += block.len();
+                if let Some(w) = &watch {
+                    w.progress("writing", done, bytes);
+                }
+            }
+            if done != bytes {
+                return Err(std::io::Error::other("Incomplete grid samples"));
+            }
+            Ok(())
+        },
+    )?;
+    Ok(bytes)
 }
 
 /// ASCII STL.
@@ -4304,6 +4410,17 @@ mod tests {
         assert!(!xml.contains("ft:"));
     }
 
+    #[test]
+    fn streamed_nrrd_matches_scalar_sample_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ball.nrrd");
+        let (grid, _) = cad_geom::structures::voxel::Primitive::Ball { center: Vec3::ZERO, radius: 24. }.evaluate(1., None).unwrap();
+        let bytes = grid.nrrd().unwrap();
+        assert!(bytes.len() > 256 * 1024);
+        assert_eq!(write_grid_nrrd(&path, &grid).unwrap(), bytes.len());
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+
     /// #20804: `stl_binary` skips triangles whose corners collapse onto the same point in `f32`
     /// and writes the count of surviving triangles into the header.
     #[test]
@@ -4320,6 +4437,15 @@ mod tests {
             triangles: vec![[0, 1, 2], [3, 4, 5]],
             ..Mesh::default()
         };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dual.stl");
+        let mut good = mesh.clone();
+        good.triangles.truncate(1);
+        let expected = stl_binary(std::slice::from_ref(&good), "Voxel/Grid");
+        assert_eq!(write_dual_stl(&path, &good).unwrap(), 134);
+        assert_eq!(std::fs::read(&path).unwrap(), expected);
+        assert!(write_dual_stl(&path, &mesh).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), expected);
         let bytes = stl_binary(&[mesh], "degen");
         let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap());
         assert_eq!(count, 1);

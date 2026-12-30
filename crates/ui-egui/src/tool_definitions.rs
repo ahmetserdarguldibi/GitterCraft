@@ -186,6 +186,7 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
         | Kind::Weld { .. }
         | Kind::Dogbone { .. }
         | Kind::TabSlot { .. }
+        | Kind::Structure { .. }
         | Kind::CellGrid { .. }
         | Kind::LivingHinge { .. }
         | Kind::RotateMember { .. }
@@ -198,6 +199,7 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
         | Kind::Package(_)
         | Kind::Part { .. }
         | Kind::PartSize { .. }
+        | Kind::GearTrain(_)
         | Kind::Pulley { .. }
         | Kind::Gear(_)
         | Kind::Generator(_)

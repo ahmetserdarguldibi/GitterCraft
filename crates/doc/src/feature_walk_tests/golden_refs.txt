@@ -177,6 +177,8 @@ coil
 coil_profile
   sketches: [1]
   remap_refs: sketch
+structure
+  remap_bodies: body
 cell_grid
   sketches: [1]
   remap_refs: sketch, target_features[0]

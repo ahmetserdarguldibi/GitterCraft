@@ -43,6 +43,7 @@ fn assemble_opens_its_tab_and_leaving_goes_back() {
         assert_eq!(h.app.ui.ribbon_context.as_deref(), Some("assemble"));
         assert!(crate::toolbar::contextual_tab(&h.app, &h.app.ui.tab));
         assert!(crate::workspace::visible_tabs(&h.app).contains(&crate::workspace::ASSEMBLE_MODE_TAB));
+        assert_eq!(crate::workspace::visible_tabs(&h.app).last(), Some(&"GEAR"));
         h.app.run(leave, json!({})).unwrap();
         h.frames(2);
         assert!(open(&h.app).is_none(), "{leave}");

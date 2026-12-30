@@ -1,0 +1,86 @@
+{
+  "en": {
+    "ui.structure.anchor": "Reference point",
+    "ui.structure.anchor_bottom": "Bottom center",
+    "ui.structure.anchor_top": "Top center",
+    "ui.structure.convert": "Convert a solid",
+    "ui.structure.fresh": "New object",
+    "ui.structure.no_solid": "Draw a box, cylinder, extrusion or another solid first. The structure takes its shape and place.",
+    "ui.structure.position_x": "Position X",
+    "ui.structure.position_y": "Position Y",
+    "ui.structure.position_z": "Position Z",
+    "ui.structure.source": "Make from"
+  },
+  "tr": {
+    "ui.structure.anchor": "Referans noktası",
+    "ui.structure.anchor_bottom": "Alt merkez",
+    "ui.structure.anchor_top": "Üst merkez",
+    "ui.structure.convert": "Katıyı dönüştür",
+    "ui.structure.fresh": "Yeni nesne",
+    "ui.structure.no_solid": "Önce kutu, silindir, ekstrüzyon veya başka bir katı çizin. Yapı onun biçimini ve yerini alır.",
+    "ui.structure.position_x": "Konum X",
+    "ui.structure.position_y": "Konum Y",
+    "ui.structure.position_z": "Konum Z",
+    "ui.structure.source": "Kaynak"
+  },
+  "ja": {
+    "ui.structure.anchor": "基準点",
+    "ui.structure.anchor_bottom": "底面の中心",
+    "ui.structure.anchor_top": "上面の中心",
+    "ui.structure.convert": "ソリッドを変換",
+    "ui.structure.fresh": "新規オブジェクト",
+    "ui.structure.no_solid": "先に直方体、円柱、押し出しなどのソリッドを作成してください。構造はその形状と位置を引き継ぎます。",
+    "ui.structure.position_x": "位置 X",
+    "ui.structure.position_y": "位置 Y",
+    "ui.structure.position_z": "位置 Z",
+    "ui.structure.source": "作成元"
+  },
+  "zh": {
+    "ui.structure.anchor": "参考点",
+    "ui.structure.anchor_bottom": "底面中心",
+    "ui.structure.anchor_top": "顶面中心",
+    "ui.structure.convert": "转换实体",
+    "ui.structure.fresh": "新对象",
+    "ui.structure.no_solid": "请先绘制长方体、圆柱体、拉伸或其他实体。结构将沿用其形状和位置。",
+    "ui.structure.position_x": "位置 X",
+    "ui.structure.position_y": "位置 Y",
+    "ui.structure.position_z": "位置 Z",
+    "ui.structure.source": "来源"
+  },
+  "vi": {
+    "ui.structure.anchor": "Điểm tham chiếu",
+    "ui.structure.anchor_bottom": "Tâm đáy",
+    "ui.structure.anchor_top": "Tâm đỉnh",
+    "ui.structure.convert": "Chuyển đổi khối đặc",
+    "ui.structure.fresh": "Đối tượng mới",
+    "ui.structure.no_solid": "Trước tiên hãy vẽ hộp, hình trụ, khối đùn hoặc khối đặc khác. Cấu trúc sẽ giữ hình dạng và vị trí của khối đó.",
+    "ui.structure.position_x": "Vị trí X",
+    "ui.structure.position_y": "Vị trí Y",
+    "ui.structure.position_z": "Vị trí Z",
+    "ui.structure.source": "Tạo từ"
+  },
+  "ar": {
+    "ui.structure.anchor": "النقطة المرجعية",
+    "ui.structure.anchor_bottom": "مركز القاعدة",
+    "ui.structure.anchor_top": "مركز القمة",
+    "ui.structure.convert": "تحويل مجسم",
+    "ui.structure.fresh": "كائن جديد",
+    "ui.structure.no_solid": "ارسم أولاً صندوقًا أو أسطوانة أو بثقًا أو مجسمًا آخر. تأخذ البنية شكله وموضعه.",
+    "ui.structure.position_x": "الموضع X",
+    "ui.structure.position_y": "الموضع Y",
+    "ui.structure.position_z": "الموضع Z",
+    "ui.structure.source": "المصدر"
+  },
+  "he": {
+    "ui.structure.anchor": "נקודת ייחוס",
+    "ui.structure.anchor_bottom": "מרכז הבסיס",
+    "ui.structure.anchor_top": "מרכז החלק העליון",
+    "ui.structure.convert": "המרת גוף מוצק",
+    "ui.structure.fresh": "אובייקט חדש",
+    "ui.structure.no_solid": "ציירו תחילה תיבה, גליל, שיחול או גוף מוצק אחר. המבנה יקבל את צורתו ומיקומו.",
+    "ui.structure.position_x": "מיקום X",
+    "ui.structure.position_y": "מיקום Y",
+    "ui.structure.position_z": "מיקום Z",
+    "ui.structure.source": "מקור"
+  }
+}

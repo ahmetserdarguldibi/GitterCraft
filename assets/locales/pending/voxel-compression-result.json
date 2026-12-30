@@ -1,0 +1,11 @@
+{
+  "ar": { "ui.voxel.compression_result": "رد فعل الضغط في RustFEM ‏{force} نيوتن" },
+  "de": { "ui.voxel.compression_result": "RustFEM-Druckversuch · Reaktionskraft {force} N" },
+  "en": { "ui.voxel.compression_result": "RustFEM compression · Reaction force {force} N" },
+  "he": { "ui.voxel.compression_result": "כוח תגובה בלחיצה ב־RustFEM ‏{force} ניוטון" },
+  "ja": { "ui.voxel.compression_result": "RustFEM 圧縮試験 · 反力 {force} N" },
+  "ko": { "ui.voxel.compression_result": "RustFEM 압축 시험 · 반력 {force} N" },
+  "tr": { "ui.voxel.compression_result": "RustFEM basma deneyi · Tepki kuvveti {force} N" },
+  "vi": { "ui.voxel.compression_result": "Nén RustFEM · Phản lực {force} N" },
+  "zh": { "ui.voxel.compression_result": "RustFEM 压缩试验 · 反作用力 {force} N" }
+}

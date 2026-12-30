@@ -3274,7 +3274,9 @@ fn session_bodies(part: &Session, shown: &str, structure: bool, joints: bool) ->
         }
     }
     let linked = |b: &solidcraft_doc::ModelBody| source.is_empty() || owners.get(&b.name).is_some_and(|(_, primary)| *primary);
-    if !world.bodies.iter().any(|b| !b.body.is_mesh() && linked(b)) {
+    // A voxel-only design has no B-rep records. Its mesh companion
+    // carries the geometry and the native import owns the link.
+    if !world.bodies.iter().any(|b| linked(b) && (!b.body.is_mesh() || (part.doc.supports_voxels() && b.body.is_closed_mesh()))) {
         return Err(EngineError::Other(format!("{shown}: the design has no solid bodies to link")));
     }
     let painted = part.doc.painted_for_link(&world);

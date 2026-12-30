@@ -309,6 +309,22 @@ pub(crate) fn fields<'a>(doc: &Document, kind: &'a mut crate::dialogs::Kind) -> 
         }
         D::Emboss { depth, offset_x, offset_y, .. } => vec![depth, offset_x, offset_y],
         D::Rib { thickness, depth, .. } => vec![thickness, depth],
+        D::Structure(c) => {
+            let mut fields = vec![
+                &mut c.pitch,
+                &mut c.thickness,
+                &mut c.skin,
+                &mut c.gap,
+                &mut c.sampling,
+                &mut c.wall,
+                &mut c.wire_width,
+                &mut c.offset_u,
+                &mut c.offset_v,
+            ];
+            fields.extend(c.stock.iter_mut().flatten());
+            fields.extend(c.place.iter_mut());
+            fields
+        }
         D::CellGrid(c) => vec![&mut c.size, &mut c.web, &mut c.depth, &mut c.margin],
         D::LivingHinge(h) => vec![&mut h.slot_length, &mut h.bridge, &mut h.row_spacing, &mut h.slot_width, &mut h.margin],
         D::PathPattern { spacing, start, fraction: false, .. } => vec![spacing, start],

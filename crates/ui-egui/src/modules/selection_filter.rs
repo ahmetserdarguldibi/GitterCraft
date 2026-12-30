@@ -1,4 +1,5 @@
 use crate::SolveApp;
+use crate::select_other::AreaFilter;
 use crate::selection_mode;
 use crate::ui_intent::*;
 use solidcraft_engine::PickMode;
@@ -6,6 +7,7 @@ use solidcraft_engine::PickMode;
 enum Choice {
     Heading,
     FilterSummary,
+    Preset(AreaFilter),
     Mode { mode: PickMode, toggle: bool },
     Filter { key: &'static str, standalone_label: Option<&'static str> },
     Lasso,
@@ -35,6 +37,15 @@ impl SelectionFilter {
             Ok(())
         };
         add("selection_heading", "navbar.selection.heading", None, Choice::Heading)?;
+        for (key, label, preset) in [
+            ("all", "ui.area_filter_all", AreaFilter::All),
+            ("body", "Body", AreaFilter::Bodies),
+            ("surface", "Surface", AreaFilter::Faces),
+            ("line", "ui.line", AreaFilter::Edges),
+            ("point", "ui.point", AreaFilter::Vertices),
+        ] {
+            add(&format!("preset:{key}"), label, None, Choice::Preset(preset))?;
+        }
         for (mode, icon) in crate::navigation_slots::selection_mode_icons() {
             add(&format!("mode:{}", selection_mode::id(mode)), selection_mode::label_id(mode), Some(icon), Choice::Mode { mode, toggle: false })?;
         }
@@ -79,6 +90,7 @@ impl Entry {
         let label_by_id = || Text::Msg { id: MessageId(self.label.into()), args: Default::default() };
         let (checked, action, help) = match self.choice {
             Choice::Heading => return NodeKind::Text { role: TextRole::Heading, text: label_by_id() },
+            Choice::Preset(preset) => (Some(preset.active(app)), ActionRef::Ui(UiAction::ApplyPreset), None),
             Choice::FilterSummary => {
                 let count = selection_mode::filters_off(app);
                 let value = if count == 0 {
@@ -155,6 +167,7 @@ impl Module<SolveApp> for SelectionFilter {
                 let target = mode_target(app.ui.pick_mode, mode, toggle);
                 selection_mode::set(app, target);
             }
+            Choice::Preset(preset) => preset.apply(app),
             Choice::Filter { key, .. } => selection_mode::toggle_filter(app, key),
             Choice::Lasso => app.ui.lasso_select = !app.ui.lasso_select,
             Choice::Shape(lasso) => app.ui.lasso_select = lasso,

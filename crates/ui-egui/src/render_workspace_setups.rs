@@ -532,6 +532,8 @@ pub(super) fn same_model_source(app: &SolveApp, document: &std::sync::Weak<solid
         format_pending,
         name,
         units,
+        modeling_mode,
+        voxel_spacing,
         certify_geometry,
         metadata,
         params,

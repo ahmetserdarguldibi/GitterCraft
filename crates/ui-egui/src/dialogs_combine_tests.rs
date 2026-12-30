@@ -81,6 +81,32 @@ fn plate_volume(app: &SolveApp) -> f64 {
     solidcraft_kernel::measure(&app.session.model.state().body("Plate").unwrap().body).unwrap().volume
 }
 
+#[test]
+fn hybrid_combine_omits_cad_clearance_and_placement_for_grid_tools() {
+    let mut app = SolveApp::new(solidcraft_engine_app::session(), Services::default());
+    app.run("file.new", json!({"mode":"hybrid","voxel_spacing":0.25})).unwrap();
+    app.run("solid.box", json!({"length":6,"width":6,"height":6,"body_name":"Plate"})).unwrap();
+    app.run(
+        "structure.tpms",
+        json!({
+            "domain_x":6,"domain_y":6,"domain_z":6,"pitch":3,"thickness":0.8,"pattern":"Gyroid"
+        }),
+    )
+    .unwrap();
+    let state = app.session.model.state();
+    let grid = state.bodies.iter().find(|b| b.voxel.is_some()).unwrap();
+    placing(&mut app, &[grid.name.as_str()]);
+    let d = app.dialog.as_mut().unwrap();
+    assert_eq!(d.inputs.len(), 2);
+    if let Kind::Combine { offset, keep_tools, .. } = &mut d.kind {
+        *offset = "1 mm".into();
+        *keep_tools = false;
+    }
+    let (_, params) = apply_commands(&app, app.dialog.as_ref().unwrap()).unwrap().pop().unwrap();
+    assert_eq!(params["keep_tools"], true);
+    assert!(params.get("placement").is_none() && params.get("offset").is_none());
+}
+
 /// With Place ticked, the tool and target reference inputs come in; a pin wall and the pilot wall
 /// picked offer Concentric first. OK sends the rules added and the one picked, and the cut lands
 /// round the pilot hole: π·5²·10 out of the 60000 mm³ plate.

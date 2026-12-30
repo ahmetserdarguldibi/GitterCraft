@@ -586,7 +586,7 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
     let is_fully_constrained = remaining == 0 && solved && geometry;
     let status = constraint_status(remaining, solved, geometry);
     let fraction = constrained_fraction(remaining, total, solved && geometry);
-    let option_label = |label: &'static str| {
+    let option_label = |app: &SolveApp, label: &'static str| {
         if matches!(label, "ui.profile" | "ui.points" | "sketch.show_control_polygons") {
             solidcraft_ui_text::tr_by_id(label)
         } else {
@@ -794,6 +794,7 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
             section_alias("sketch_palette:feature_fold", "Feature Options");
             ui.add_space(t.space_6);
         }
+        crate::params_dialog::sketch_section(app, ui);
         crate::ui_kit::row(ui, "Line Type", |ui| {
             // Normal, Construction, Centerline and the Infinite line, as icons. With a
             // selection a click converts it; without, it picks the mode new curves use.
@@ -813,7 +814,7 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
         crate::ui_kit::caption(ui, "Line Type", &names.join(", "));
         for key in ["show_constraints", "show_dimensions", "show_points", "snap"] {
             if let Some((_, label)) = TOGGLES.iter().find(|(k, _)| *k == key)
-                && crate::ui_kit::checkbox_row(ui, key, option_label(label), shown(key))
+                && crate::ui_kit::checkbox_row(ui, key, option_label(app, label), shown(key))
             {
                 set = Some((key.to_string(), !shown(key)));
             }
@@ -851,7 +852,7 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
             );
             for &(key, label) in TOGGLES {
                 if !["show_constraints", "show_dimensions", "show_points", "snap"].contains(&key)
-                    && crate::ui_kit::checkbox_row(ui, key, option_label(label), shown(key))
+                    && crate::ui_kit::checkbox_row(ui, key, option_label(app, label), shown(key))
                 {
                     set = Some((key.to_string(), !shown(key)));
                 }

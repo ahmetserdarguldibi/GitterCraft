@@ -116,6 +116,7 @@ pub(super) fn command(kind: &Kind) -> Option<&'static str> {
         Kind::EndPlate(_) => Some("frame.end_plate"),
         Kind::Dogbone(_) => Some("solid.dogbone"),
         Kind::TabSlot(_) => Some("solid.tab_slot"),
+        Kind::Structure(c) => Some(c.id),
         Kind::CellGrid(_) => Some("solid.cell_grid"),
         Kind::LivingHinge(_) => Some("solid.living_hinge"),
         Kind::Weld(_) => Some("weld.create"),
@@ -124,6 +125,7 @@ pub(super) fn command(kind: &Kind) -> Option<&'static str> {
         Kind::Gusset(_) => Some("frame.gusset"),
         Kind::FramePlate(_) => Some("frame.plate"),
         Kind::CapturePosition(_) => Some("component.capture_position"),
+        Kind::GearTrain(k) => Some(k.command_id()),
         Kind::Pulley(_) => Some("pulley.insert"),
         Kind::Generator(_) => Some("generator.insert"),
         Kind::Note(_) => Some(crate::model_notes::ADD),
@@ -980,15 +982,26 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
         Kind::SaveMesh(k) => enter |= crate::dialogs_save_mesh::rows(app, host, k, &mut d.inputs),
         Kind::UrdfExport(f) => enter |= crate::dialogs_urdf::rows(host, f),
         Kind::SdfExport(f) => crate::dialogs_sdf::rows(host, f),
-        Kind::StepExport { named_selections } => {
-            enter |= render(
-                host,
-                [
-                    Field::toggle("named_selections", tr!(app, "step_export.named_selections"), named_selections)
-                        .target("dialog:step:named_selections"),
-                    Field::content("step_names_help", crate::tool_form::Content::Note(tr!(app, "step_export.named_selections_help"))),
-                ],
-            )
+        Kind::StepExport { named_selections, mesh_mode, tolerance } => {
+            if app.session.model.state().bodies.iter().any(|b| b.body.is_mesh()) {
+                let modes = [tr!(app, "step_mesh.standard"), "Tessellated STEP (AP242)", "Faceted B-Rep STEP", "Smooth NURBS STEP"];
+                render(host, [Field::choice("step_mesh_mode", tr!(app, "step_mesh.mode"), mesh_mode, &modes)]);
+            }
+            if *mesh_mode == 3 {
+                enter |= render(host, [Field::expr("step_mesh_tol", tr!(app, "step_mesh.tolerance"), tolerance, "")]);
+            }
+            if *mesh_mode != 0 {
+                render(host, [Field::content("step_mesh_note", crate::tool_form::Content::Note(tr!(app, "step_mesh.note")))]);
+            } else {
+                enter |= render(
+                    host,
+                    [
+                        Field::toggle("named_selections", tr!(app, "step_export.named_selections"), named_selections)
+                            .target("dialog:step:named_selections"),
+                        Field::content("step_names_help", crate::tool_form::Content::Note(tr!(app, "step_export.named_selections_help"))),
+                    ],
+                )
+            }
         }
         Kind::Package(f) => crate::dialogs_package::rows(host, f),
         Kind::ViewDxf { dashed, tolerance, zero_origin } => crate::dialogs_view_dxf::rows(app, host, dashed, tolerance, zero_origin),
@@ -2463,6 +2476,13 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
             let mut op = operation.saturating_sub(1);
             render(host, [Field::choice("cb_op", "Operation", &mut op, &OP_LABELS[1..])]);
             *operation = op + 1;
+            if crate::dialogs_combine::derives_grid(app, &d.inputs) {
+                crate::dialogs::set_combine_offset_faces(&mut d.inputs, &mut d.active, false);
+                crate::dialogs_combine::hide_placement(&mut d.inputs, &mut d.active, &mut d.mode_drafts);
+                d.extra.remove("new_component");
+                render(host, [Field::hint("hybrid_combine", tr!(app, "ui.hybrid_combine"))]);
+                return enter;
+            }
             // A cut's clearance: the tools grow by the offset before they cut (#3774).
             if *operation == 2 {
                 enter |= render(host, [Field::expr("ui_combine_offset", "ui.combine_offset", offset, "")]);
@@ -2536,11 +2556,13 @@ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody)
         Kind::EndCap(k) => enter |= crate::dialogs_end_cap::rows(app, host, k, &d.inputs),
         Kind::EndPlate(k) => enter |= crate::dialogs_end_plate::rows(app, host, k, &mut d.inputs, &mut d.extra, &mut d.drag_undo),
         Kind::Dogbone(k) => enter |= crate::dialogs_dogbone::rows(app, host, k, &mut d.extra),
+        Kind::GearTrain(k) => enter |= crate::dialogs_gear_train::rows(app, host, k),
         Kind::Pulley(k) => enter |= crate::dialogs_pulley::rows(app, host, k),
         Kind::Generator(k) => enter |= crate::dialogs_generator::rows(app, host, k),
         Kind::Note(k) => enter |= crate::model_notes::rows(app, host, k, &d.inputs),
         Kind::ModelGdt(k) => enter |= crate::model_gdt::rows(app, host, k, &d.inputs),
         Kind::TabSlot(k) => enter |= crate::dialogs_tab_slot::rows(app, host, k, &mut d.inputs),
+        Kind::Structure(k) => enter |= crate::dialogs_structures::rows(app, host, k, &mut d.inputs),
         Kind::CellGrid(k) => enter |= crate::dialogs_cell_grid::rows(app, host, k, &d.inputs),
         Kind::LivingHinge(k) => enter |= crate::dialogs_living_hinge::rows(app, host, k, &mut d.inputs),
         Kind::RotateMember(k) => enter |= crate::dialogs_rotate_member::rows(app, host, k, &mut d.inputs),

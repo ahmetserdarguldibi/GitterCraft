@@ -128,12 +128,12 @@ const FIXED_ARRAYS: &[(&str, &str)] = &[
     ("crates/doc/src/eval.rs", "ISO_COARSE"),                  // ISO metric coarse diameter/pitch pairs.
     ("crates/doc/src/format.rs", "JSON_STEPS"),                // Frozen historical migrations; additions use format/pending.
     ("crates/engine/src/cmd/features.rs", "TABLE"),            // ISO 273 metric bolt clearance-hole dimensions.
-    ("crates/engine/src/cmd/parts.rs", "BEARINGS"),            // Standard deep-groove ball bearing dimensions.
-    ("crates/engine/src/cmd/parts.rs", "HEX_BOLT"),            // ISO 4017 hex bolt dimensions.
-    ("crates/engine/src/cmd/parts.rs", "HEX_NUT"),             // ISO 4032 hex nut dimensions.
+    ("crates/machine-elements/src/dimensions.rs", "BEARINGS"), // Standard deep-groove ball bearing dimensions.
+    ("crates/machine-elements/src/dimensions.rs", "HEX_BOLT"), // ISO 4017 hex bolt dimensions.
+    ("crates/machine-elements/src/dimensions.rs", "HEX_NUT"),  // ISO 4032 hex nut dimensions.
     ("crates/engine/src/cmd/parts.rs", "METRIC"),              // Standard metric screw diameters and pitches.
-    ("crates/engine/src/cmd/parts.rs", "SHCS"),                // ISO 4762 socket-head cap screw dimensions.
-    ("crates/engine/src/cmd/parts.rs", "WASHER"),              // ISO 7089 plain washer dimensions.
+    ("crates/machine-elements/src/dimensions.rs", "SHCS"),     // ISO 4762 socket-head cap screw dimensions.
+    ("crates/machine-elements/src/dimensions.rs", "WASHER"),   // ISO 7089 plain washer dimensions.
     ("crates/io/src/e57.rs", "CRC_TABLE"),                     // CRC-32C lookup table: one entry per byte value.
     ("crates/ui-egui/src/dialogs_assembly.rs", "TYPES"),       // Joint types; TYPE_LABELS must stay the same length.
     ("crates/ui-egui/src/dialogs_assembly.rs", "TYPE_LABELS"), // Labels for TYPES, index for index.

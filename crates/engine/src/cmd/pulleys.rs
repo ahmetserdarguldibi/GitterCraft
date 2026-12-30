@@ -282,15 +282,24 @@ fn cylinder(s: &mut Session, d: f64, x: f64, z0: f64, z1: f64, op: &str) -> Resu
 
 /// Build the pulley in the active component.
 pub(crate) fn build(s: &mut Session, pulley: &Pulley, cmd: &str) -> Result<()> {
+    build_level(s, pulley, cmd, "standard")
+}
+
+fn build_level(s: &mut Session, pulley: &Pulley, cmd: &str, level: &str) -> Result<()> {
     let _frame = crate::frames::local_geometry();
     let arcs = outline(pulley).map_err(EngineError::Other)?;
     let (f, t) = (pulley.flange_thickness(), pulley.toothed_width());
-    sketch_outline(s, &arcs, f, cmd)?;
-    run(s, "solid.extrude", json!({"distance": format!("{t} mm"), "direction": "positive", "operation": "new", "profiles": "all"}))?;
+    if level == "simplified" {
+        cylinder(s, 2.0 * pulley.outside_radius(), 0.0, f, f + t, "new")?;
+    } else {
+        sketch_outline(s, &arcs, f, cmd)?;
+        run(s, "solid.extrude", json!({"distance": format!("{t} mm"), "direction": "positive", "operation": "new", "profiles": "all"}))?;
+    }
     if pulley.flanges {
+        let op = if level == "detailed" { "new" } else { "join" };
         let df = pulley.flange_diameter();
-        cylinder(s, df, 0.0, 0.0, f, "join")?;
-        cylinder(s, df, 0.0, f + t, 2.0 * f + t, "join")?;
+        cylinder(s, df, 0.0, 0.0, f, op)?;
+        cylinder(s, df, 0.0, f + t, 2.0 * f + t, op)?;
     }
     if let Some((d, x)) = pulley.bore {
         cylinder(s, d, x, -1.0, pulley.width() + 1.0, "cut")?;
@@ -320,7 +329,13 @@ fn insert(s: &mut Session, p: &Value) -> Result<Value> {
     let c = run(s, "component.create", json!({"name": name, "grounded": false}))?;
     let component = c["component"].as_u64().ok_or_else(|| bad(cmd, "the component has no id"))?;
     let occurrence = c["occurrence"].as_u64().ok_or_else(|| bad(cmd, "the component has no occurrence"))?;
-    build(s, &pulley, cmd)?;
+    let level = super::parts::detail::read(s, p, None, cmd)?;
+    if level == "standard" {
+        build(s, &pulley, cmd)?;
+    } else {
+        build_level(s, &pulley, cmd, level)?;
+    }
+    super::parts::detail::save(s, component, level)?;
     run(s, "component.activate", json!({"component": active}))?;
     let out = InsertedPulley {
         component,

@@ -61,6 +61,7 @@ impl ModelBody {
 #[derive(Debug)]
 pub(super) struct PlacedMesh {
     body: Body,
+    voxel: bool,
     mesh: Arc<OnceLock<Arc<Mesh>>>,
     /// The definition's display plans and their meshes by display quality (its own cells):
     /// each placement draws them moved, so a part is planned once however often it is placed.
@@ -113,6 +114,7 @@ impl PlacedMesh {
         Some(match source.mesh_placement.as_deref().or(source.mirrored_mesh.as_deref()) {
             Some(original) => Self {
                 body: original.body.clone(),
+                voxel: original.voxel,
                 mesh: original.mesh.clone(),
                 plans: original.plans.clone(),
                 plan_meshes: original.plan_meshes.clone(),
@@ -122,6 +124,7 @@ impl PlacedMesh {
             },
             None => Self {
                 body: source.body.clone(),
+                voxel: source.voxel.is_some(),
                 mesh: source.mesh.clone(),
                 plans: source.plan.clone(),
                 plan_meshes: source.plan_mesh.clone(),
@@ -153,7 +156,7 @@ impl PlacedMesh {
     }
 
     pub(super) fn mesh(&self) -> Arc<Mesh> {
-        Arc::new(self.moved(&reference_mesh(&self.body, &self.mesh, &self.plans, self.tolerance)))
+        Arc::new(self.moved(&reference_mesh(&self.body, &self.mesh, &self.plans, self.tolerance, self.voxel)))
     }
 
     /// The definition's display plan at quality `q` (made once, in its own cell), moved here.
@@ -178,7 +181,7 @@ impl PlacedMesh {
 
     /// The definition's reference mesh (shared by every placement of it) and this placement.
     pub(super) fn source_mesh(&self) -> (Arc<Mesh>, crate::Mat) {
-        (reference_mesh(&self.body, &self.mesh, &self.plans, self.tolerance), self.transform)
+        (reference_mesh(&self.body, &self.mesh, &self.plans, self.tolerance, self.voxel), self.transform)
     }
 
     /// The definition's display plan mesh at quality `q` (shared by every placement of it) and
@@ -288,7 +291,13 @@ pub(super) fn definition_plan(
 /// The reference mesh of a definition `body`, made once in `mesh`. Where its display plan is made
 /// already (in `plans`) at this very tolerance, as Normal quality's is, the mesh is that plan's,
 /// to the bit the one planning the body again gives.
-pub(super) fn reference_mesh(body: &Body, mesh: &OnceLock<Arc<Mesh>>, plans: &[OnceLock<Option<Arc<TessPlan>>>; 4], tolerance: f64) -> Arc<Mesh> {
+pub(super) fn reference_mesh(
+    body: &Body,
+    mesh: &OnceLock<Arc<Mesh>>,
+    plans: &[OnceLock<Option<Arc<TessPlan>>>; 4],
+    tolerance: f64,
+    voxel: bool,
+) -> Arc<Mesh> {
     mesh.get_or_init(|| {
         let t = solidcraft_kernel::MeshTolerance { chord: tolerance, angle: Some(kernel::DISPLAY_ANGLE) };
         let q = crate::display_quality::DisplayQuality::Normal;
@@ -304,7 +313,13 @@ pub(super) fn reference_mesh(body: &Body, mesh: &OnceLock<Arc<Mesh>>, plans: &[O
         };
         let mut mesh = made.unwrap_or_default();
         if let Some((positions, triangles)) = body.triangle_mesh() {
-            mesh.edges = mesh_outlines(positions, triangles, body.fan_diagonals().unwrap_or_default());
+            let mut tri_face = std::mem::take(&mut mesh.tri_face);
+            let faces = if voxel && tri_face.len() == triangles.len() { &mut tri_face[..] } else { &mut [] };
+            // A grid surface is lit by its field, not its facets: a fold its lighting runs on across is no crease.
+            let smooth =
+                |sides, ends: [u32; 2]| voxel && cad_geom::structures::voxel::lit_across(&mesh, sides, ends.map(|v| positions.get(v as usize)));
+            let edges = mesh_regions(positions, triangles, body.fan_diagonals().unwrap_or_default(), smooth, faces);
+            (mesh.edges, mesh.tri_face) = (edges, tri_face);
             mesh.display_only_edges = true;
         }
         Arc::new(mesh)
@@ -319,7 +334,33 @@ pub(super) fn reference_mesh(body: &Body, mesh: &OnceLock<Arc<Mesh>>, plans: &[O
 /// exactly two valid triangles, as a polygon fan split's own diagonal is: a degenerate
 /// neighbour or a second face using the side turns it into a boundary or a non-manifold side,
 /// which is drawn (#26924).
+#[cfg(test)]
 fn mesh_outlines(positions: &[Vec3], triangles: &[[u32; 3]], fan_diagonals: &[[u32; 2]]) -> Vec<Vec<Vec3>> {
+    mesh_regions(positions, triangles, fan_diagonals, |_, _| false, &mut [])
+}
+
+// Voxel display faces are connected patches bounded by the same creases we draw.
+// Use the output buffer as a disjoint set while visiting the sorted triangle sides.
+// These IDs belong to this mesh only, never to a CAD operation.
+// `smooth` tells whether the shading of two triangles runs on across their shared side.
+fn mesh_regions(
+    positions: &[Vec3],
+    triangles: &[[u32; 3]],
+    fan_diagonals: &[[u32; 2]],
+    smooth: impl Fn([u32; 2], [u32; 2]) -> bool,
+    faces: &mut [u32],
+) -> Vec<Vec<Vec3>> {
+    fn root(parents: &mut [u32], mut i: u32) -> u32 {
+        while parents[i as usize] != i {
+            let next = parents[i as usize];
+            parents[i as usize] = parents[next as usize];
+            i = next;
+        }
+        i
+    }
+    for (id, face) in (0u32..).zip(faces.iter_mut()) {
+        *face = id;
+    }
     let normal = |index: usize| {
         let t = triangles.get(index)?;
         let (a, b, c) = (positions.get(t[0] as usize)?, positions.get(t[1] as usize)?, positions.get(t[2] as usize)?);
@@ -342,16 +383,34 @@ fn mesh_outlines(positions: &[Vec3], triangles: &[[u32; 3]], fan_diagonals: &[[u
     let mut edges = Vec::new();
     for side in sides.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
         let Some(&(a, b, _)) = side.first() else { continue };
-        if marked.contains(&(a, b)) && side.len() == 2 {
-            continue;
-        }
         let visible = match side {
-            [(_, _, i), (_, _, j)] => normal(*i as usize).zip(normal(*j as usize)).is_some_and(|(n, m)| n.dot(m) <= cos),
+            [(_, _, i), (_, _, j)] => {
+                let crease = !marked.contains(&(a, b))
+                    && normal(*i as usize).zip(normal(*j as usize)).is_some_and(|(n, m)| n.dot(m) <= cos)
+                    && !smooth([*i, *j], [a, b]);
+                if !crease && !faces.is_empty() {
+                    let left = root(faces, *i);
+                    let right = root(faces, *j);
+                    faces[left.max(right) as usize] = left.min(right);
+                }
+                crease
+            }
             _ => true,
         };
         if visible && positions.get(a as usize).is_some() && positions.get(b as usize).is_some() {
             edges.push((a, b));
         }
+    }
+    // Parents always precede their children, so one forward pass yields dense IDs.
+    let mut count = 0u32;
+    for i in 0..faces.len() {
+        let parent = faces[i] as usize;
+        faces[i] = if parent == i {
+            count = count.saturating_add(1);
+            count - 1
+        } else {
+            faces[parent]
+        };
     }
     straight_runs(positions, &edges)
 }
@@ -531,10 +590,16 @@ mod tests {
             let angle = degrees.to_radians();
             let p = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::new(0., -angle.det_cos(), angle.det_sin())];
             let triangles = [[0, 1, 2], [1, 0, 3]];
-            let edges = mesh_outlines(&p, &triangles, &[]);
+            let mut faces = [0; 2];
+            let edges = mesh_regions(&p, &triangles, &[], |_, _| false, &mut faces);
+            assert_eq!(faces, [0, u32::from(degrees >= 30.)]);
             assert_eq!(edges.len(), expected, "hinge angle {degrees}");
             assert_eq!(edges.iter().any(|e| e == &[Vec3::ZERO, Vec3::X]), degrees >= 30.);
             assert_eq!(edges, mesh_outlines(&p, &triangles, &[]), "deterministic order");
+            // Lighting that runs on across the fold draws no line there and keeps one face.
+            let lit = mesh_regions(&p, &triangles, &[], |sides, ends| sides == [0, 1] && ends == [0, 1], &mut faces);
+            assert_eq!(faces, [0, 0]);
+            assert!(!lit.iter().any(|e| e == &[Vec3::ZERO, Vec3::X]));
         }
         // A third triangle makes the common side non-manifold: keep it once, even if coplanar.
         let p = [Vec3::ZERO, Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Y * 2.];

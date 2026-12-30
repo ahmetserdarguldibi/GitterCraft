@@ -1,0 +1,65 @@
+{
+  "en": {
+    "machine.detail": "Geometry detail",
+    "machine.detailed": "Detailed",
+    "machine.scope": "Some internal dimensions are estimated. Check the supplier drawing before manufacturing.",
+    "machine.simple": "Simplified",
+    "machine.standard": "Standard"
+  },
+  "ar": {
+    "machine.detail": "تفاصيل الشكل",
+    "machine.detailed": "مفصّل",
+    "machine.scope": "بعض الأبعاد الداخلية تقديرية. راجع رسم المورّد قبل التصنيع.",
+    "machine.simple": "مبسّط",
+    "machine.standard": "قياسي"
+  },
+  "de": {
+    "machine.detail": "Geometriedetail",
+    "machine.detailed": "Detailliert",
+    "machine.scope": "Einige Innenmaße sind geschätzt. Vor der Fertigung die Herstellerzeichnung prüfen.",
+    "machine.simple": "Vereinfacht",
+    "machine.standard": "Standard"
+  },
+  "he": {
+    "machine.detail": "רמת פירוט",
+    "machine.detailed": "מפורט",
+    "machine.scope": "חלק מהמידות הפנימיות משוערות. יש לבדוק את שרטוט הספק לפני הייצור.",
+    "machine.simple": "מפושט",
+    "machine.standard": "רגיל"
+  },
+  "ja": {
+    "machine.detail": "形状の詳細度",
+    "machine.detailed": "詳細",
+    "machine.scope": "一部の内部寸法は推定値です。製造前にメーカー図面をご確認ください。",
+    "machine.simple": "簡略",
+    "machine.standard": "標準"
+  },
+  "ko": {
+    "machine.detail": "형상 상세 수준",
+    "machine.detailed": "상세",
+    "machine.scope": "일부 내부 치수는 추정값입니다. 제작 전에 제조사 도면을 확인하세요.",
+    "machine.simple": "단순",
+    "machine.standard": "표준"
+  },
+  "tr": {
+    "machine.detail": "Geometri detayı",
+    "machine.detailed": "Ayrıntılı",
+    "machine.scope": "Bazı iç ölçüler tahminidir. Üretim öncesinde üretici çizimini kontrol edin.",
+    "machine.simple": "Sadeleştirilmiş",
+    "machine.standard": "Standart"
+  },
+  "vi": {
+    "machine.detail": "Mức chi tiết hình học",
+    "machine.detailed": "Chi tiết",
+    "machine.scope": "Một số kích thước bên trong là ước tính. Kiểm tra bản vẽ nhà sản xuất trước khi chế tạo.",
+    "machine.simple": "Đơn giản",
+    "machine.standard": "Tiêu chuẩn"
+  },
+  "zh": {
+    "machine.detail": "几何细节",
+    "machine.detailed": "详细",
+    "machine.scope": "部分内部尺寸为估算值。制造前请核对供应商图纸。",
+    "machine.simple": "简化",
+    "machine.standard": "标准"
+  }
+}

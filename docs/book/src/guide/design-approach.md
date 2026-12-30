@@ -30,7 +30,7 @@ sketch (plane + constraints + dimensions)
   [Parameters and expressions](parameters.md)).
 - **Fully constrain sketches.** Under-constrained sketch geometry is drawn blue and the Sketch
   Palette shows how many degrees of freedom are left; once none are, the geometry changes colour
-  (white in the default dark theme) and the status reads **Fully constrained** (see
+  (white in the dark theme) and the status reads **Fully constrained** (see
   [Sketching and constraints](sketching.md)). A fully constrained sketch changes only the way you
   tell it to.
 - **Keep sketches simple, let features do the work.** A rectangle and an extrude, then a fillet, is

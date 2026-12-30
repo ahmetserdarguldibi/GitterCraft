@@ -19,6 +19,24 @@ pub(crate) const TOOL_REFERENCE: &str = "ui.combine_tool_reference";
 /// The pick input for the target's reference.
 pub(crate) const TARGET_REFERENCE: &str = "ui.combine_target_reference";
 
+/// A hybrid Combine with a grid operand always makes a separate grid.
+pub(crate) fn derives_grid(app: &SolveApp, inputs: &[SelInput]) -> bool {
+    if app.session.doc.modeling_mode != Some(solidcraft_engine::doc::ModelingMode::Hybrid) {
+        return false;
+    }
+    let state = app.session.model.state();
+    inputs.iter().take(2).any(|input| {
+        crate::dialogs::resolve_sel_body_names(&app.session.doc, &state, &input.items)
+            .iter()
+            .any(|name| state.body(name).is_some_and(|body| body.voxel.is_some()))
+    })
+}
+
+pub(crate) fn hide_placement(inputs: &mut Vec<SelInput>, active: &mut usize, drafts: &mut crate::dialogs::ModeDrafts) {
+    drafts.pick(inputs, active, TOOL_REFERENCE, SNAPS, false);
+    drafts.pick(inputs, active, TARGET_REFERENCE, SNAPS, false);
+}
+
 /// The Placement section's state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacementForm {

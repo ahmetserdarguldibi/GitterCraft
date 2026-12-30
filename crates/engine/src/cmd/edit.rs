@@ -4472,6 +4472,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         .chain(super::features_more::COMMANDS)
         .chain(super::dogbone::COMMANDS)
         .chain(super::parting_draft::COMMANDS)
+        .chain(super::structures::COMMANDS)
         .chain(super::cell_grid::COMMANDS)
         .chain(super::living_hinge::COMMANDS)
         .chain(super::tab_slot::COMMANDS)

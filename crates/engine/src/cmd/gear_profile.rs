@@ -11,6 +11,7 @@ use std::f64::consts::{PI, TAU};
 /// What defines a spur gear.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GearSpec {
+    pub normal_helix: Option<f64>,
     /// Module (mm): pitch diameter divided by tooth count.
     pub module: f64,
     /// Number of teeth.
@@ -34,6 +35,7 @@ pub struct GearSpec {
 impl GearSpec {
     pub fn new(module: f64, teeth: u32, pressure_angle_deg: f64) -> Self {
         Self {
+            normal_helix: None,
             module,
             teeth,
             pressure_angle: pressure_angle_deg.to_radians(),
@@ -45,11 +47,20 @@ impl GearSpec {
             thicker: false,
         }
     }
+    pub fn geometry(&self) -> Option<gear_bridge::GearGeometry> {
+        Some(gear_bridge::GearGeometry {
+            teeth: self.teeth,
+            module: self.module,
+            pressure_angle: self.pressure_angle,
+            profile_shift: self.shift,
+            helix: self.normal_helix?,
+        })
+    }
     pub fn pitch_radius(&self) -> f64 {
-        self.module * f64::from(self.teeth) / 2.0
+        self.geometry().map_or_else(|| self.module * f64::from(self.teeth) / 2.0, |g| g.pitch_radius())
     }
     pub fn base_radius(&self) -> f64 {
-        self.pitch_radius() * self.pressure_angle.det_cos()
+        self.geometry().map_or_else(|| self.pitch_radius() * self.pressure_angle.det_cos(), |g| g.base_radius())
     }
     /// The tooth tips: outside an external gear, inside an internal one.
     pub fn tip_radius(&self) -> f64 {
@@ -93,6 +104,10 @@ pub fn outline(g: &GearSpec) -> Result<Vec<[f64; 2]>, String> {
     }
     if !g.clearance.is_finite() || !(0.0..=0.6).contains(&g.clearance) {
         return Err("the clearance must be from 0 to 0.6 of the module".into());
+    }
+    if let Some(geometry) = g.geometry() {
+        return gear_bridge::profile(geometry, g.internal, g.flank_points, g.clearance, if g.thicker { -g.backlash } else { g.backlash })
+            .map_err(String::from);
     }
     if !g.internal {
         return build(g, g.tip_radius(), g.root_radius());

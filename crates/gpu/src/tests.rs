@@ -855,3 +855,221 @@ fn a_plan_with_pole_nodes_is_refused_by_name() {
     assert!(matches!(gpu.prepare(&plan), Err(GpuError::PoleNodes { face: 1 })));
     assert!(matches!(gpu.evaluate(&plan), Err(GpuError::PoleNodes { face: 1 })));
 }
+
+#[test]
+fn voxel_dispatch_matches_reference_fields() {
+    let (adapter, d, q) = shared_device().unwrap();
+    eprintln!("Voxel adapter {:?}", adapter.get_info().name);
+    let run = crate::voxel::test_worker(&d, &q);
+    let mut h = vec![0., 4., 2., 1., 1., 1., 5., 1., 1., 0., 2.];
+    let mut out = [0.; 8];
+    assert!(run(&h, &[0.], &[0.], &mut out));
+    assert_eq!(out[5], 2.);
+    assert_eq!(out[7], 0.);
+    // Force staging buffer reuse and a non-workgroup-sized last dispatch.
+    let cap = cad_geom::structures::voxel::compute::settings().1 as usize * (1 << 18);
+    if cap <= 1 << 20 {
+        let mut many = vec![0.; 3 * cap + 7];
+        let ball = [0., 1024., 1024., 1., 1., 1., 5., 0., 0., 0., 2.];
+        assert!(run(&ball, &[0.], &[0.], &mut many));
+        for i in [0, cap, 2 * cap, 3 * cap, 3 * cap + 6] {
+            let (x, y, z) = (i % 1024, i / 1024 % 1024, i / (1024 * 1024));
+            assert!((many[i] - (2. - ((x * x + y * y + z * z) as f64).sqrt())).abs() < 1e-4);
+        }
+    }
+    h = vec![0., 2., 2., 0.5, 0.5, 0.5, 2.];
+    for _ in 0..2 {
+        h.extend([0., 0., 0., 1., 1., 1., 2., 2., 2.]);
+    }
+    assert!(run(&h, &[1.; 8], &[0., 1., 2., 3., 4., 5., 6., 7.], &mut out));
+    assert_eq!(out[7], -3.5);
+}
+
+#[test]
+fn voxel_dispatch_matches_truss_axes_and_diagonals() {
+    let (adapter, d, q) = match shared_device() {
+        Ok(device) => device,
+        Err(error) => {
+            let _ = usable(Err(error));
+            return;
+        }
+    };
+    eprintln!("Truss adapter {:?}", adapter.get_info().name);
+    let run = crate::voxel::test_worker(&d, &q);
+    let [nx, ny, nz] = [39usize, 34, 27];
+    let spacing = [0.25f32, 0.375, 0.5];
+    let origin = [-3.75f32, -1.125, 2.25];
+    let pitch = 3.25f32;
+    let radius = 0.5f32;
+    for op in [11f32, 12f32] {
+        let mut header = vec![0., nx as f32, ny as f32];
+        header.extend(spacing);
+        header.push(op);
+        header.extend(origin);
+        header.extend([pitch, 0., radius]);
+        let mut out = vec![0.; nx * ny * nz];
+        assert!(run(&header, &[0.], &[0.], &mut out));
+        let mut largest = 0_f64;
+        for (i, value) in out.into_iter().enumerate() {
+            let index = [i % nx, (i / nx) % ny, i / (nx * ny)];
+            // Distances in physical mm, measured from the closest unit-cell
+            // corner, independent of the shader's normalized coordinates.
+            let [x, y, z] = std::array::from_fn(|axis| {
+                let p = f64::from(origin[axis]) + f64::from(spacing[axis]) * index[axis] as f64;
+                let period = f64::from(pitch);
+                (p - period * (p / period).round()).abs()
+            });
+            let distance = if op == 11. {
+                let mean = (x + y + z) / 3.;
+                ((x - mean).powi(2) + (y - mean).powi(2) + (z - mean).powi(2)).sqrt()
+            } else {
+                x.hypot(y).min(y.hypot(z)).min(z.hypot(x))
+            };
+            let expected = f64::from(radius) - distance;
+            let error = (value - expected).abs();
+            largest = largest.max(error);
+            // One division, a fold and a distance, over coordinates < 16 mm.
+            assert!(error <= 8. * f64::from(f32::EPSILON) * 16., "op {op} site {i}: {value} vs {expected}");
+            if expected.abs() > f64::from(spacing[0]) * 0.005 {
+                assert_eq!(value.is_sign_positive(), expected.is_sign_positive());
+            }
+        }
+        eprintln!("Truss op {op}, maximum absolute difference {largest} mm");
+    }
+}
+
+/// Compare retained scalar signs through the production dispatch, including
+/// materials whose yarn network extends beyond the stock. A device refusal
+/// must not silently turn the comparison into two runs of the host evaluator.
+#[test]
+fn voxel_dispatch_matches_periodic_fields_and_yarns() {
+    use cad_geom::structures::{
+        Layer,
+        voxel::{
+            Primitive,
+            compute::{self, Backend},
+        },
+    };
+    let (adapter, d, q) = match shared_device() {
+        Ok(device) => device,
+        Err(error) => {
+            let _ = usable(Err(error));
+            return;
+        }
+    };
+    eprintln!("Scalar field device {:?}", adapter.get_info().name);
+    let (stock, _) = Primitive::Block { low: [0.; 3].into(), size: [4.1, 4.3, 4.7].into() }.evaluate(0.25, None).unwrap();
+    let saved = compute::settings();
+    crate::voxel::register(&d, &q);
+    assert!(compute::available());
+    for (family, pattern) in [
+        ("tpms", "Fischer Koch Y"),
+        ("tpms", "Batwing (genus 25)"),
+        ("tpms", "PMY"),
+        ("truss", "FCC-Z"),
+        ("truss", "Diamond"),
+        ("truss", "Beam graph"),
+        ("porous", "Gaussian Random Field"),
+        ("porous", "Weighted Voronoi"),
+        ("porous", "Voronoi"),
+        ("porous", "Stochastic Foam"),
+        ("network", "Adaptive Helix"),
+        ("network", "Twill"),
+        ("network", "Basket"),
+        ("network", "Nodes"),
+    ] {
+        let mut layer = Layer {
+            family: family.into(),
+            pattern: pattern.into(),
+            design: Default::default(),
+            face: None,
+            heights: vec![],
+            section: "Round".into(),
+            placement: String::new(),
+            plies: 1,
+            gap: 0.,
+            sampling: 0.,
+            wall: 0.,
+            wire_width: 0.,
+            offset_u: 0.,
+            offset_v: 0.,
+            grading: String::new(),
+            level: 0.,
+            phase: String::new(),
+            axis: "-Y".into(),
+            blend: String::new(),
+            pitch: 3.23,
+            thickness: 0.685,
+            angle: 0.3,
+            skin: 0.,
+            start: 0.,
+            end: 100.,
+            gradient: 35.,
+        };
+        if family == "network" {
+            layer.axis = "Z".into();
+            layer.angle = 0.;
+            layer.thickness = 0.59;
+            layer.gradient = 12.;
+            layer.design.profile = "Cylinder".into();
+            layer.design.divisions = [8, 4];
+            layer.design.caps = "Rings".into();
+        }
+        match pattern {
+            "PMY" => {
+                layer.phase = "Positive".into();
+                layer.gradient = 0.;
+            }
+            "Gaussian Random Field" => layer.design.studio.porous = Some([7, 20, 45, 130]),
+            "Beam graph" => layer.design.cage = vec![0, 0, 0, 100, 100, 100, 100, 0, 0, 0, 100, 100],
+            "Twill" => {
+                layer.section = "Ellipse".into();
+                layer.wire_width = 0.74;
+                layer.wall = 0.15;
+            }
+            "Basket" => {
+                layer.section = "Rectangle".into();
+                layer.wire_width = 0.71;
+            }
+            _ => {}
+        }
+        let step = if pattern == "PMY" { 0.19 } else { 0.25 };
+        let layers = [layer];
+        compute::configure(Backend::Cpu, 4);
+        let (reference, _) = stock.structure_at(&layers, step, None, true).unwrap();
+        compute::configure(Backend::Gpu, 1);
+        let before = compute::counters();
+        let (actual, _) = stock.structure_at(&layers, step, None, true).unwrap();
+        let after = compute::counters();
+        assert!(after.0 >= before.0 + 2, "{pattern}: missing stock or layer dispatch");
+        assert_eq!(actual.grid().2, reference.grid().2);
+        for (i, (a, b)) in actual.grid().3.iter().zip(reference.grid().3).enumerate() {
+            assert_eq!(a.is_sign_positive(), b.is_sign_positive(), "{pattern} sample {i}: {a} vs {b}");
+            // The GPU pass hands uncertain signs inside 0.5% of the sample spacing back to the CPU.
+            assert!(f64::from((a - b).abs()) < 0.005 * step, "{pattern} sample {i}: {a} vs {b}");
+        }
+    }
+    // An output crossing the configured 1 MiB boundary must resume at the
+    // correct site even when the next chunk starts partway through a row.
+    let run = crate::voxel::test_worker(&d, &q);
+    let boundary = 1 << 18;
+    let mut values = vec![0.; boundary + 9];
+    let header = [0., 513., 512., 1., 1., 1., 5., 1., 1., 0., 2.];
+    assert!(run(&header, &[0.], &[0.], &mut values));
+    for (i, value) in values.iter().enumerate().skip(boundary - 2) {
+        let x = (i % 513) as f64 - 1.;
+        let y = (i / 513) as f64 - 1.;
+        assert!((value - (2. - x.hypot(y))).abs() < 1e-4);
+    }
+    // A worker failing after it wrote some data must leave no stale samples.
+    compute::install(Some(std::sync::Arc::new(|_, _, _, out| {
+        out.fill(f64::NAN);
+        false
+    })));
+    let before = compute::counters();
+    let (again, _) = Primitive::Block { low: [0.; 3].into(), size: [4.1, 4.3, 4.7].into() }.evaluate(0.25, None).unwrap();
+    assert!(compute::counters().1 > before.1);
+    assert_eq!(stock.grid().3, again.grid().3);
+    compute::install(None);
+    compute::configure(saved.0, saved.1);
+}

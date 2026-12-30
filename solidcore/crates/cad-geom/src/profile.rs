@@ -2,6 +2,68 @@
 //! record): evaluation, derivatives, lengths, areas, containment, polylines and triangles.
 //! Sketches produce profiles; the kernel turns them into faces.
 
+/// Axial outlines in (radius, axial distance) for turned components. The outer
+/// rim sits on the origin plane. A rise offsets the inner rim of a conical disc.
+pub fn annular_section(bore: f64, outer: f64, thickness: f64, height: f64) -> [(f64, f64); 4] {
+    let (a, b) = (bore * 0.5, outer * 0.5);
+    [
+        (a, height - thickness),
+        (b, 0.0),
+        (b, thickness),
+        (a, height),
+    ]
+}
+
+/// A constant-width sector, dimensioned from the free inside or outside diameter.
+pub fn sector_section(free: f64, radial: f64, thickness: f64, internal: bool) -> [(f64, f64); 4] {
+    let bore = if internal { free - 2.0 * radial } else { free };
+    annular_section(bore, bore + 2.0 * radial, thickness, thickness)
+}
+
+/// A pair of hubs with a common central flange.
+pub fn flanged_section(
+    bore: f64,
+    hub: f64,
+    outer: f64,
+    length: f64,
+    flange: f64,
+) -> [(f64, f64); 8] {
+    let (a, b, c) = (bore * 0.5, hub * 0.5, outer * 0.5);
+    let (lo, hi) = (length * 0.5 - flange, length * 0.5 + flange);
+    [
+        (a, 0.0),
+        (b, 0.0),
+        (b, lo),
+        (c, lo),
+        (c, hi),
+        (b, hi),
+        (b, length),
+        (a, length),
+    ]
+}
+
+/// Symmetric trapezoid with its wider side on a specified outside circumference.
+pub fn trapezoid_section(
+    outside: f64,
+    width: f64,
+    depth: f64,
+    included_degrees: f64,
+) -> [(f64, f64); 4] {
+    let r = outside / TAU;
+    let inset = depth * det::tan(included_degrees.to_radians() * 0.5);
+    [
+        (r - depth, inset),
+        (r, 0.0),
+        (r, width),
+        (r - depth, width - inset),
+    ]
+}
+
+/// The second plate of a paired link starts after one plate and the clear span.
+pub fn paired_plate_offsets(plate: f64, span: f64) -> (f64, f64) {
+    (plate + span, plate + span + plate)
+}
+
 use std::cell::OnceCell;
 use std::f64::consts::TAU;
 #[cfg(test)]
@@ -2290,6 +2352,30 @@ mod tests {
                 "{m:?}"
             );
         }
+    }
+
+    #[test]
+    fn machine_elements_sections_preserve_seating_dimensions() {
+        use crate::machine::{belt_layers, rolling, spring, track};
+        let [bottom, middle, top] = belt_layers(813., 800., 9.7, 8.);
+        let original = trapezoid_section(813., 9.7, 8., 40.);
+        assert_eq!(bottom[1], middle[0]);
+        assert_eq!(middle[2], top[3]);
+        for (actual, expected) in [bottom[0], top[1], top[2], bottom[3]]
+            .into_iter()
+            .zip(original)
+        {
+            assert!((actual.0 - expected.0).abs() < 1e-9 && (actual.1 - expected.1).abs() < 1e-9);
+        }
+        let (wire, turns, rise) = spring(20., 10., 50.);
+        assert!(turns >= 2. && rise / turns > -wire[0].1);
+        assert!((rise - wire[0].1 - 50.).abs() < 1e-9);
+        let layout = rolling(8., 22., 7., false, false, Some((7, 3.969)));
+        let inside = track(&layout, 8., 22., 7., false, false, false);
+        let outside = track(&layout, 8., 22., 7., false, true, false);
+        assert!((outside.grooves[0][1].0 - inside.grooves[0][1].0 - 3.969).abs() < 1e-9);
+        assert_eq!(inside.back[0].0, 4.);
+        assert_eq!(outside.back[0].0, 11.);
     }
 
     #[test]

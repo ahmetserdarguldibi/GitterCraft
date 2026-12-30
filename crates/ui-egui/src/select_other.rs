@@ -292,26 +292,80 @@ pub(crate) enum AreaFilter {
     Bodies,
     Faces,
     Edges,
+    Vertices,
 }
 
 impl AreaFilter {
-    fn active(self, app: &SolveApp) -> bool {
+    pub(crate) fn grid_selection(app: &SolveApp) -> Option<Self> {
+        if !app.session.doc.supports_voxels()
+            || app.dialog.is_some()
+            || app.tool.is_some()
+            || app.session.active_sketch.is_some()
+            || crate::modules::view_navigation::own_pick(app)
+        {
+            return None;
+        }
+        [Self::Vertices, Self::Edges, Self::Faces, Self::Bodies].into_iter().find(|filter| filter.active(app))
+    }
+
+    pub(crate) fn takes_selection(self, item: &Sel) -> bool {
+        matches!(
+            (self, item),
+            (Self::Vertices, Sel::Vertex { .. })
+                | (Self::Edges, Sel::Edge { .. })
+                | (Self::Faces, Sel::Face { .. })
+                | (Self::Bodies, Sel::Body { .. })
+        )
+    }
+
+    pub(crate) fn active(self, app: &SolveApp) -> bool {
         let mode = crate::selection_mode::picks(app);
         let on = |id: &str| !app.ui.pick_off.iter().any(|x| x == id);
         match self {
             Self::All => mode == solidcraft_engine::PickMode::Faces && app.ui.pick_off.is_empty(),
-            Self::Bodies => mode.whole(),
-            Self::Faces => mode == solidcraft_engine::PickMode::Faces && on("faces") && !on("edges"),
-            Self::Edges => mode == solidcraft_engine::PickMode::Faces && !on("faces") && on("edges"),
+            Self::Bodies => mode == solidcraft_engine::PickMode::Bodies,
+            Self::Faces => mode == solidcraft_engine::PickMode::Faces && on("faces") && !on("edges") && !on("vertices"),
+            Self::Edges => mode == solidcraft_engine::PickMode::Faces && !on("faces") && on("edges") && !on("vertices"),
+            Self::Vertices => mode == solidcraft_engine::PickMode::Faces && !on("faces") && !on("edges") && on("vertices"),
         }
     }
 
-    fn apply(self, app: &mut SolveApp) {
+    pub(crate) fn solid_only(app: &SolveApp) -> Option<Self> {
+        if app.dialog.is_some() || app.tool.is_some() || crate::modules::view_navigation::own_pick(app) {
+            return None;
+        }
+        [Self::Vertices, Self::Edges, Self::Faces].into_iter().find(|filter| filter.active(app))
+    }
+
+    pub(crate) fn apply(self, app: &mut SolveApp) {
         crate::selection_mode::set(app, if self == Self::Bodies { solidcraft_engine::PickMode::Bodies } else { solidcraft_engine::PickMode::Faces });
+        let grid = app.session.doc.supports_voxels() && app.session.active_sketch.is_none() && self != Self::All;
+        // Remove whole-body highlights and handles when switching to a
+        // sub-element filter. Leave mixed selections and live tools alone.
+        if (grid || matches!(self, Self::Faces | Self::Edges | Self::Vertices))
+            && app.dialog.is_none()
+            && app.tool.is_none()
+            && app.viewport.boxsel.is_none()
+            && ((app.session.all_bodies_selected() && self != Self::Bodies)
+                || (!app.session.selection.is_empty()
+                    && app.session.selection.iter().all(|s| if grid { !self.takes_selection(s) } else { matches!(s, Sel::Body { .. }) })))
+        {
+            let _ = app.run("select.clear", serde_json::json!({}));
+            app.viewport.hover = None;
+            app.viewport.edit_feature = None;
+            app.viewport.edit_dimensions = None;
+            app.viewport.select_other.cycle = None;
+        }
         for id in
             crate::selection_mode::SOLID_FILTERS.iter().map(|(id, _)| *id).chain(crate::selection_mode::SKETCH_FILTERS.iter().map(|(id, ..)| *id))
         {
-            let enabled = self == Self::All || self == Self::Faces && id == "faces" || self == Self::Edges && id == "edges";
+            let enabled = match self {
+                Self::All => true,
+                Self::Bodies => crate::selection_mode::SOLID_FILTERS.iter().any(|(key, _)| *key == id),
+                Self::Faces => id == "faces",
+                Self::Edges => id == "edges",
+                Self::Vertices => id == "vertices",
+            };
             let off = app.ui.pick_off.iter().any(|x| x == id);
             if enabled == off {
                 crate::selection_mode::toggle_filter(app, id);
@@ -332,6 +386,8 @@ pub(crate) fn area_accept(app: &SolveApp) -> Option<crate::selection::Accept> {
         if on("sketch") { PROFILES } else { 0 }
     } else if crate::selection_mode::picks(app).whole() {
         BODIES
+    } else if AreaFilter::Vertices.active(app) {
+        crate::selection::VERTICES
     } else if !on("faces") && on("edges") {
         EDGES
     } else if on("faces") && !on("edges") {
@@ -447,7 +503,7 @@ pub(crate) fn show_area_chips(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     };
     let t = Tokens::get();
-    let size = vec2(320.0, 60.0);
+    let size = vec2(400.0, 60.0);
     let origin = app.viewport.select_other.armed.map_or(bx.rect.left_top(), |(p, _, _, _)| p);
     let at = crate::context_menu::place(origin, vec2(0.0, 8.0), size, ctx.content_rect());
     let mut rects = Vec::new();
@@ -460,6 +516,7 @@ pub(crate) fn show_area_chips(app: &mut SolveApp, ctx: &egui::Context) {
                     (AreaFilter::Bodies, tr!(app, "ui.area_filter_bodies")),
                     (AreaFilter::Faces, tr!(app, "ui.area_filter_faces")),
                     (AreaFilter::Edges, tr!(app, "ui.area_filter_edges")),
+                    (AreaFilter::Vertices, tr!(app, "ui.point")),
                 ] {
                     let (r, _) = ui.allocate_exact_size(vec2(68.0, 44.0), Sense::hover());
                     let active = filter.active(app);
@@ -496,7 +553,7 @@ fn rows_capped(app: &SolveApp, proj: &Proj, pos: Pos2, through: bool) -> (Vec<Ro
     let mut found = crate::viewport::candidates(app, &hits);
     let dialog = app.dialog.as_ref().is_some_and(|d| d.wants_picks());
     // A body behind each face (a whole-object selection mode already turns faces into objects).
-    if !dialog && crate::selection_mode::picks(app) == solidcraft_engine::PickMode::Faces {
+    if !dialog && crate::selection_mode::picks(app) == solidcraft_engine::PickMode::Faces && AreaFilter::solid_only(app).is_none() {
         for h in &hits {
             if let Hit::Face { body, .. } = h {
                 found.push((h.clone(), Sel::Body { name: body.clone() }));

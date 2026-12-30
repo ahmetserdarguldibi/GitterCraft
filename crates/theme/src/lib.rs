@@ -296,6 +296,9 @@ impl Borders {
 }
 
 impl Tokens {
+    /// Default material for woven yarn in the shaded viewport.
+    pub const YARN_BLUE: Color32 = Color32::from_rgb(92, 166, 219);
+
     /// Bevel themes use the editable surface colour independently of button faces.
     pub fn input_fill(&self) -> Color32 {
         if self.borders.bevel.is_some() { self.field } else { self.control_fill }

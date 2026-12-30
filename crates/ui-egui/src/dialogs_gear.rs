@@ -14,9 +14,11 @@ use crate::tool_form::{Field, Numeric};
 /// `teeth` is a number field's value: it is rounded when OK runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gear {
+    pub detail: usize,
     pub component: Option<u64>,
     /// The values the gear had when the form opened on it: what Reset goes back to. A new gear has none.
     original: Option<Box<Gear>>,
+    pub kraftburg: bool,
     pub internal: bool,
     pub module: f64,
     pub teeth: f64,
@@ -40,6 +42,8 @@ impl Gear {
         Self {
             component: None,
             original: None,
+            detail: 1,
+            kraftburg: false,
             internal: false,
             module: 2.0,
             teeth: 20.0,
@@ -68,6 +72,8 @@ impl Gear {
         Self {
             component: Some(component),
             original: None,
+            detail: 1,
+            kraftburg: g.kraftburg,
             internal: g.internal,
             module: g.module,
             teeth: f64::from(g.teeth),
@@ -87,15 +93,7 @@ impl Gear {
     }
 }
 
-/// The starting points the form offers: each sets what makes the kind of gear and leaves the size
-/// (module, pressure angle, face width) as it is.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Preset {
-    Spur,
-    Helical,
-    Herringbone,
-    Ring,
-}
+pub use machine_elements::GearKind as Preset;
 
 impl Gear {
     /// Back to what the form opened with: the saved values of the gear being edited, or the defaults.
@@ -124,14 +122,35 @@ impl Gear {
     }
 }
 
-/// Insert Gear always opens a new form; Edit Gear needs one gear selected, and tells the user
+/// The kind of gear a Machine Elements tab button starts the form with.
+fn preset_of(id: &str) -> Option<Preset> {
+    match id {
+        "gear.spur" => Some(Preset::Spur),
+        "gear.helical" => Some(Preset::Helical),
+        "gear.herringbone" => Some(Preset::Herringbone),
+        "gear.ring" => Some(Preset::Ring),
+        _ => None,
+    }
+}
+
+/// Insert Gear and the Machine Elements tab's kinds always open a new form; Edit Gear needs one gear selected, and tells the user
 /// when there is none.
 pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
+    if let Some(preset) = preset_of(id) {
+        let mut gear = Gear::new();
+        gear.preset(preset);
+        return Some((Kind::Gear(gear), vec![]));
+    }
     match id {
         "gear.insert" => Some((Kind::Gear(Gear::new()), vec![])),
         "gear.edit" => {
             let component = selected(app)?;
-            Some((Kind::Gear(Gear::saved(component, app.session.doc.gears.get(&component)?)), vec![]))
+            let mut gear = Gear::saved(component, app.session.doc.gears.get(&component)?);
+            gear.detail = crate::dialogs_parts::saved_detail(app, component);
+            if let Some(original) = gear.original.as_mut() {
+                original.detail = gear.detail;
+            }
+            Some((Kind::Gear(gear), vec![]))
         }
         _ => None,
     }
@@ -180,12 +199,7 @@ pub fn rows(host: &mut impl ToolBody, g: &mut Gear) {
             Field::toggle("gear_internal", tr("gear.internal"), &mut g.internal).target("dialog:gear:internal"),
             number("gear.module", "dialog:gear:module", &mut g.module, 0.001..=1000.0, 0.1, " mm"),
             number("gear.teeth", "dialog:gear:teeth", &mut g.teeth, 6.0..=1000.0, 1.0, ""),
-            number("gear.pressure_angle", "dialog:gear:pressure_angle", &mut g.pressure_angle, 0.1..=35.0, 0.5, "\u{b0}"),
-            number("gear.face_width", "dialog:gear:face_width", &mut g.face_width, 0.001..=1e6, 0.5, " mm"),
         ];
-        if !internal {
-            fields.push(number("gear.profile_shift", "dialog:gear:profile_shift", &mut g.profile_shift, -2.0..=2.0, 0.05, ""));
-        }
         fields.push(number("gear.backlash", "dialog:gear:backlash", &mut g.backlash, 0.0..=100.0, 0.01, " mm"));
         if backlash {
             fields.push(
@@ -209,7 +223,16 @@ pub fn rows(host: &mut impl ToolBody, g: &mut Gear) {
                 fields.push(number("gear.bore_offset", "dialog:gear:bore_offset", &mut g.bore_offset, -1e6..=1e6, 0.5, " mm"));
             }
         }
+        fields.extend([
+            number("gear.pressure_angle", "dialog:gear:pressure_angle", &mut g.pressure_angle, 0.1..=35.0, 0.5, "\u{b0}"),
+            number("gear.face_width", "dialog:gear:face_width", &mut g.face_width, 0.001..=1e6, 0.5, " mm"),
+            Field::toggle("gear_kraftburg", tr("rg.normal"), &mut g.kraftburg),
+        ]);
+        if !internal {
+            fields.push(number("gear.profile_shift", "dialog:gear:profile_shift", &mut g.profile_shift, -2.0..=2.0, 0.05, ""));
+        }
         host.show(fields);
+        crate::dialogs_parts::detail_row(host, &mut g.detail, false);
     }
     let [spur, helix, herringbone, ring, reset] = clicked;
     for (hit, p) in [(spur, Preset::Spur), (helix, Preset::Helical), (herringbone, Preset::Herringbone), (ring, Preset::Ring)] {
@@ -239,7 +262,11 @@ fn number<'a>(
 /// before anything is inserted.
 fn diameters(host: &mut impl ToolBody, g: &Gear) {
     let teeth = g.teeth.round().clamp(0.0, 1e6) as u32;
-    let Some(d) = solidcraft_engine::cmd::gear_diameters(g.module, teeth, g.pressure_angle, g.profile_shift, g.clearance, g.internal) else {
+    let Some(d) = (if g.kraftburg {
+        solidcraft_engine::cmd::kraftburg::diameters(g.module, teeth, g.pressure_angle, g.profile_shift, g.helix_angle, g.internal)
+    } else {
+        solidcraft_engine::cmd::gear_diameters(g.module, teeth, g.pressure_angle, g.profile_shift, g.clearance, g.internal)
+    }) else {
         return;
     };
     host.separator();
@@ -275,6 +302,7 @@ pub fn commands(g: &Gear) -> Result<Vec<(String, Value)>, String> {
         return Err("every gear value must be a number".into());
     }
     let mut p = json!({
+        "kraftburg":g.kraftburg,
         "module": g.module,
         "teeth": g.teeth.round().clamp(0.0, 1e6) as u32,
         "pressure_angle": g.pressure_angle,
@@ -299,6 +327,9 @@ pub fn commands(g: &Gear) -> Result<Vec<(String, Value)>, String> {
     if g.internal {
         p["double_helical"] = json!(false);
         p["bore_offset"] = json!(0);
+    }
+    if g.detail != 1 || g.original.as_ref().is_some_and(|o| o.detail != g.detail) {
+        crate::dialogs_parts::set_detail(&mut p, g.detail);
     }
     if let Some(c) = g.component {
         p["component"] = json!(c);
@@ -439,6 +470,7 @@ mod tests {
             flank_points: 12,
             clearance: 0.3,
             backlash_thicker: false,
+            kraftburg: false,
             internal: false,
             rim_thickness: 0.0,
             bore_diameter: 5.0,
@@ -524,6 +556,32 @@ mod tests {
         h.frames(3);
         let Some(Kind::Gear(g)) = h.app.dialog.as_ref().map(|d| d.kind.clone()) else { panic!("no gear form: {:?}", h.app.status) };
         assert_eq!((g.component, g.module, g.teeth), (Some(second), 3.0, 30.0));
+    }
+
+    /// Machine Elements is the last tab, and each of its buttons opens the form on that kind of gear,
+    /// which OK builds.
+    #[test]
+    fn machine_elements_opens_the_form_on_each_kind_of_gear() {
+        for (id, internal, helical, double) in [
+            ("gear.spur", false, false, false),
+            ("gear.helical", false, true, false),
+            ("gear.herringbone", false, true, true),
+            ("gear.ring", true, false, false),
+        ] {
+            let mut h = Harness::new();
+            assert_eq!(crate::workspace::visible_tabs(&h.app).last(), Some(&"GEAR"));
+            h.frames(3);
+            h.step(&json!({"click": {"handle": "tab:GEAR"}})).unwrap();
+            h.frames(2);
+            h.step(&json!({"click": {"handle": format!("button:{id}")}})).unwrap();
+            h.frames(3);
+            assert_eq!(h.app.ui.tab, "GEAR", "{id}");
+            assert!(matches!(h.app.dialog.as_ref().map(|d| &d.kind), Some(Kind::Gear(_))), "{id}: {:?}", h.app.status);
+            h.step(&json!({"key": "Enter"})).unwrap();
+            h.settle();
+            let (_, saved) = gear(&h).expect("a gear is saved");
+            assert_eq!((saved.internal, saved.helix_angle != 0.0, saved.double_helical), (internal, helical, double), "{id}");
+        }
     }
 
     /// A value the form cannot hold is refused, and Cancel adds nothing.

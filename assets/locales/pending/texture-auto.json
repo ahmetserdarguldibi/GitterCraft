@@ -1,0 +1,38 @@
+{
+  "en": {
+    "ui.texture.dimensions": "Check the stock dimensions.",
+    "ui.texture.manual": "Manual"
+  },
+  "tr": {
+    "ui.texture.dimensions": "Parça ölçülerini kontrol edin.",
+    "ui.texture.manual": "Manuel"
+  },
+  "de": {
+    "ui.texture.dimensions": "Rohteilmaße prüfen.",
+    "ui.texture.manual": "Manuell"
+  },
+  "ar": {
+    "ui.texture.dimensions": "تحقق من أبعاد القطعة.",
+    "ui.texture.manual": "يدوي"
+  },
+  "he": {
+    "ui.texture.dimensions": "בדוק את מידות החומר.",
+    "ui.texture.manual": "ידני"
+  },
+  "ja": {
+    "ui.texture.dimensions": "素材の寸法を確認してください。",
+    "ui.texture.manual": "手動"
+  },
+  "ko": {
+    "ui.texture.dimensions": "소재 치수를 확인하세요.",
+    "ui.texture.manual": "수동"
+  },
+  "vi": {
+    "ui.texture.dimensions": "Kiểm tra kích thước phôi.",
+    "ui.texture.manual": "Thủ công"
+  },
+  "zh": {
+    "ui.texture.dimensions": "请检查毛坯尺寸。",
+    "ui.texture.manual": "手动"
+  }
+}

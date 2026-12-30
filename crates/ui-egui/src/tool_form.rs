@@ -103,7 +103,7 @@ fn render_fields<'a>(ui: &mut egui::Ui, fields: impl IntoIterator<Item = Field<'
     let mut fields = fields.into_iter().peekable();
     let short_group = fields.size_hint().1.is_some_and(|count| count <= 4);
     let mut first = true;
-    while let Some(Field { id, mut element, help, target, enabled, .. }) = fields.next() {
+    while let Some(Field { id, mut element, help, label_icon, target, enabled, .. }) = fields.next() {
         if let Element::Reference { attention, .. } = &mut element {
             *attention = ReferenceAttention::Fixed(match *attention {
                 ReferenceAttention::Edited => true,
@@ -129,7 +129,11 @@ fn render_fields<'a>(ui: &mut egui::Ui, fields: impl IntoIterator<Item = Field<'
         let mut control_rect = None;
         let host_id = ui.make_persistent_id(id);
         // Keep editor identity when conditional siblings appear earlier in the form.
-        let row = ui.scope_builder(egui::UiBuilder::new().scope_id(host_id), |ui| {
+        let mut builder = egui::UiBuilder::new().scope_id(host_id);
+        if let Some(icon) = label_icon {
+            builder = builder.ui_stack_info(kit::row_label_icon(icon));
+        }
+        let row = ui.scope_builder(builder, |ui| {
             if !enabled {
                 ui.disable();
             }

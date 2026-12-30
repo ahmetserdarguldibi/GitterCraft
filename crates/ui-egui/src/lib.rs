@@ -90,6 +90,7 @@ pub mod dialogs_end_plate;
 pub mod dialogs_frame;
 pub mod dialogs_frame_plate;
 pub mod dialogs_gear;
+pub mod dialogs_gear_train;
 pub mod dialogs_generator;
 pub mod dialogs_gusset;
 mod dialogs_hole;
@@ -114,6 +115,7 @@ pub mod dialogs_scan_align;
 pub mod dialogs_sdf;
 pub mod dialogs_shaft_spline;
 pub mod dialogs_sheet;
+pub mod dialogs_structures;
 pub mod dialogs_surface;
 pub mod dialogs_sweep;
 pub mod dialogs_tab_slot;
@@ -151,6 +153,7 @@ pub use solidcraft_ui_kit::frame;
 pub mod frame_rate;
 pub mod gizmo;
 pub mod gpu;
+mod grid_button;
 pub mod help;
 pub use solidcraft_ui_kit::history_bar;
 mod history_folds;
@@ -211,6 +214,7 @@ pub mod log_file;
 mod look_at_tests;
 #[cfg(test)]
 mod manage_dialogs_tests;
+mod mass_generator;
 mod material_card_review;
 mod material_editor;
 
@@ -1096,6 +1100,7 @@ pub struct SolveApp {
     pub(crate) flange_profile_sketch: Option<bool>,
     /// The Change Parameters window, when open.
     pub params: Option<params_dialog::ParamsDialog>,
+    pub(crate) sketch_parameters: Option<Box<params_dialog::SketchParameters>>,
     /// The Design Properties window, when open.
     pub design_properties: Option<design_properties::DesignProperties>,
     /// A design file to draw and the drawing file already beside it, while New Drawing File asks
@@ -1106,6 +1111,7 @@ pub struct SolveApp {
     pub pending_drawing_file: Option<(String, String)>,
     /// The Sketch report window (`sketch.inspect` from the ribbon), when open.
     pub sketch_report: Option<sketch_report::SketchReport>,
+    pub(crate) mass_generator: Option<mass_generator::Setup>,
     /// The Inspect Design window, when it is open (#20662).
     pub design_report: Option<design_report::DesignReport>,
     /// The Bill of Materials window, when open.
@@ -1233,6 +1239,7 @@ pub struct SolveApp {
     /// When Esc was last pressed (input time): a second press soon after finishes the sketch.
     pub last_escape: Option<f64>,
     pub status: Option<(String, f64, bool)>,
+    pub(crate) voxel_stress: Option<dialogs_structures::StressMap>,
     /// Interactive tool guidance is presented only where the tool receives input.
     pub(crate) status_is_tool_hint: bool,
     /// The status message offers Undo (a click on it undoes the last step), as after an automatic stand-up.
@@ -1654,10 +1661,12 @@ impl SolveApp {
             last_fillet_radius: String::new(),
             flange_profile_sketch: None,
             params: None,
+            sketch_parameters: None,
             design_properties: None,
             existing_drawing: None,
             pending_drawing_file: None,
             sketch_report: None,
+            mass_generator: None,
             design_report: None,
             bom: None,
             material_card_review: None,
@@ -1718,6 +1727,7 @@ impl SolveApp {
             escape_owner: None,
             last_escape: None,
             status: None,
+            voxel_stress: None,
             status_is_tool_hint: false,
             status_undo: false,
             status_save_sc: false,
@@ -1931,6 +1941,12 @@ impl SolveApp {
     fn build_wgpu(rs: &egui_wgpu::RenderState, scene: crate::gpu::GpuTarget, window: crate::gpu::GpuTarget, gpu_meshing: bool) -> WgpuBuilt {
         #[cfg(not(target_arch = "wasm32"))]
         let force_cpu = solidcraft_gpu::env::force_cpu_tessellation();
+        #[cfg(not(target_arch = "wasm32"))]
+        if !force_cpu && !matches!(rs.adapter.get_info().device_type, egui_wgpu::wgpu::DeviceType::Cpu) {
+            solidcraft_gpu::voxel::register(&rs.device, &rs.queue);
+        } else {
+            cad_geom::structures::voxel::install(None);
+        }
         #[cfg(target_arch = "wasm32")]
         let force_cpu = false;
         #[allow(unused_mut)] // Only native hosts can wait for the startup readback.
@@ -4103,6 +4119,10 @@ impl SolveApp {
         }
         if id == "sketch.inspect" {
             sketch_report::open(self);
+            return;
+        }
+        if id == "mass.setup" {
+            mass_generator::open(self);
             return;
         }
         if id == "document.inspect" {
@@ -6661,6 +6681,7 @@ impl SolveApp {
         design_properties::show(self, ui.ctx());
         new_linked::show(self, ui.ctx());
         sketch_report::show(self, ui.ctx());
+        mass_generator::show(self, ui.ctx());
         design_report::show(self, ui.ctx());
         material_card_review::show(self, ui.ctx());
         recovery_ui::show(self, ui.ctx());

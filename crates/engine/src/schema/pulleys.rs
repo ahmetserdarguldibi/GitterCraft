@@ -19,6 +19,9 @@ pub enum BeltProfile {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PulleyInsertParams {
+    /// Geometry level: simplified, standard or detailed. Edits inherit the saved level.
+    #[serde(default)]
+    pub detail: Option<String>,
     pub profile: BeltProfile,
     /// The number of grooves.
     #[schemars(range(min = 10, max = 200))]

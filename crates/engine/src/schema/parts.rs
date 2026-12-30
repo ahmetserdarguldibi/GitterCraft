@@ -26,6 +26,9 @@ pub struct PartsLibraryParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PartsInsertParams {
+    /// Geometry level: simplified, standard or detailed. Edits inherit the saved level.
+    #[serde(default)]
+    pub detail: Option<String>,
     /// The family, as `parts.library` lists it: socket_head_cap_screw, button_head_cap_screw,
     /// countersunk_socket_screw, hex_bolt, hex_nut, washer, set_screw, dowel_pin, bearing, hex_bolt_gost,
     /// socket_head_cap_screw_gost, set_screw_gost, hex_nut_gost, hex_nut_thin_gost, washer_gost,
@@ -231,6 +234,9 @@ pub struct BoreOrigin {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PartsResizeParams {
+    /// Geometry level: simplified, standard or detailed. Edits inherit the saved level.
+    #[serde(default)]
+    pub detail: Option<String>,
     /// The part's component, by id or name.
     #[serde(deserialize_with = "component")]
     #[schemars(schema_with = "component_schema")]

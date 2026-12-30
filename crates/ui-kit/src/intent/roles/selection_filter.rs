@@ -36,7 +36,9 @@ fn ribbon(module: &Described) -> Vec<Item> {
     let mut rows = vec![Item::heading(&label(&module.root))];
     for (key, node) in entries(&module.root) {
         let NodeKind::Action(action) = &node.kind else { continue };
-        let mut item = if let Some(mode) = key.strip_prefix("toggle:") {
+        let mut item = if key.starts_with("preset:") {
+            row(module, node, action, key)
+        } else if let Some(mode) = key.strip_prefix("toggle:") {
             row(module, node, action, &format!("selection_mode:{mode}"))
         } else if let Some(filter) = key.strip_prefix("filter:") {
             let mut item = row(module, node, action, &format!("selection_filter:{filter}"));
@@ -82,7 +84,14 @@ fn navigation(module: &Described) -> Vec<Item> {
             NodeKind::Action(action) => action,
             _ => continue,
         };
-        if let Some(mode) = key.strip_prefix("mode:") {
+        if key.starts_with("preset:") {
+            let mut item = row(module, node, action, key).alias(&format!("nav:selection:{key}"));
+            item.radio = true;
+            rows.push(item);
+            if key == "preset:point" {
+                rows.push(Item::sep());
+            }
+        } else if let Some(mode) = key.strip_prefix("mode:") {
             if mode == "sketch" {
                 rows.push(Item::sep());
             }

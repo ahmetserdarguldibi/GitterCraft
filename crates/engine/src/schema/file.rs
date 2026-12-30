@@ -133,6 +133,10 @@ pub enum StepStructureParam {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ExportStepParams {
+    /// Mesh representation: tessellated, faceted or smooth. Omit for the regular CAD writer.
+    pub mesh_mode: Option<String>,
+    /// Maximum displacement from the source triangles for smooth export (default 0.01 mm).
+    pub tolerance: Option<super::types::LengthExpr>,
     /// Per-export names by placed body and persistent face reference. Each name can appear on several faces.
     #[serde(default)]
     pub face_names: solidcraft_io::StepFaceNames,
@@ -553,14 +557,16 @@ pub struct ExportParams {
     /// The file to write. A multi-file plugin writes a zip for a .zip ending, otherwise a folder.
     #[serde(default)]
     pub path: Option<String>,
-    /// The format: stl, stla, obj, step, 3mf, 3mf-tagged, glb, usd, 3dm, urdf, mjcf, sdf or json,
+    /// The format: nrrd, vtu (TET4 in mm) or dual-stl (one voxel grid), stl, stla, obj, step, 3mf, 3mf-tagged, glb, usd, 3dm, urdf, mjcf, sdf or json,
     /// or a file name whose extension names it (a `.xml` path alone is not MJCF), or an installed
     /// exporter plugin as `plugin_id.entry` (`plugin.list`'s `exporters`). Default: from the path's
     /// extension; an extension SolidCraft does not write goes to the exporter plugin that claims it.
     #[serde(default)]
     pub format: Option<String>,
-    /// An exporter plugin's options, as its slot declares them. Refused for SolidCraft's own
-    /// formats. Default: the slot's defaults.
+    /// Exporter plugin options, or a native `voxel-ply` recipe for a new disk-backed
+    /// mesh without an existing body. Supply pattern (Gyroid, BCC or Plain), size
+    /// [x,y,z], pitch, thickness and spacing in mm. Origin defaults to [0,0,0].
+    /// The Plain weave accepts 1 to 8 plies (default 1).
     #[serde(default)]
     pub options: Option<serde_json::Map<String, Value>>,
     /// Multi-file plugin folder output only: allow replacement of existing files (default false).
@@ -1107,7 +1113,7 @@ pub struct ExportResult {
     pub bytes: usize,
     /// The format written: Step, StlBinary, ThreeMf or Obj (and for `file.export` and
     /// `file.save_mesh` also StlAscii or ThreeMfTagged, and for `file.export` also Design, Glb, Usd
-    /// and Rhino).
+    /// and Rhino, or NRRD, STL and VTU for a single grid).
     pub format: String,
     /// OBJ only: every file written, the material library first and the mesh file last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -2096,7 +2096,12 @@ mod tests {
         let mut h = box_harness();
         h.step(&json!({"key": "N", "cmd": true})).unwrap();
         h.frames(2);
-        assert_eq!(h.app.docs.count(), 2, "Ctrl+N still makes a new design");
+        assert!(h.app.home.open, "Ctrl+N offers the design modes");
+        assert_eq!(h.app.docs.count(), 1, "the current design stays open until a choice is made");
+        h.step(&json!({"click":{"handle":"home:cad"}})).unwrap();
+        h.frames(2);
+        assert!(!h.app.home.open);
+        assert_eq!(h.app.docs.count(), 2, "choosing CAD makes a new design");
     }
 
     /// Ctrl with 0, Minus, Plus or Equals zooms the interface (`prefs_appearance::zoom_shortcuts`),
@@ -2132,7 +2137,11 @@ mod tests {
         let mut h = box_harness();
         h.step(&json!({"key": "N", "cmd": true, "shift": true})).unwrap();
         h.frames(2);
-        assert_eq!(h.app.docs.count(), 2, "an unbound Ctrl+Shift+N still makes a new design");
+        assert!(h.app.home.open, "an unbound Ctrl+Shift+N offers the design modes");
+        assert_eq!(h.app.docs.count(), 1);
+        h.step(&json!({"click":{"handle":"home:cad"}})).unwrap();
+        h.frames(2);
+        assert_eq!(h.app.docs.count(), 2, "choosing CAD makes a new design");
     }
 
     /// Undo on a key other than Z or Y takes back the spline's last point too, not the whole spline.

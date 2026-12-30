@@ -98,6 +98,7 @@ mod help_text;
 mod hole_stacks;
 mod holes;
 mod join_pieces;
+pub mod kraftburg;
 mod living_hinge;
 mod loft_handles;
 mod tab_slot;
@@ -293,6 +294,7 @@ mod frame_joint_plate;
 mod frame_rotate_member;
 mod free_occurrences;
 mod gear_profile;
+pub mod gear_train;
 mod gears;
 mod generator;
 mod hole_callout;
@@ -464,6 +466,7 @@ pub mod family_support {
 mod socket_reach;
 mod split_files;
 pub mod state;
+mod structures;
 mod surface;
 mod surface_analysis;
 pub use surface_analysis::ThicknessJob;
@@ -710,6 +713,42 @@ impl CommandSpec {
     /// Whether the command can run in `s` now: on the part open, and enabled. The one check
     /// running a command, running it inside another and listing it make.
     pub fn allowed(&self, s: &Session) -> std::result::Result<(), String> {
+        use solidcraft_doc::ModelingMode;
+        match s.doc.modeling_mode {
+            Some(ModelingMode::Cad) if self.id.starts_with("structure.") => {
+                return Err("Start a Voxel/Grid or Hybrid design to use structure tools".into());
+            }
+            Some(ModelingMode::Voxel)
+                if self.id.starts_with("surface.")
+                    || self.id.starts_with("sheet.")
+                    || self.id.starts_with("form.")
+                    || (self.id.starts_with("solid.")
+                        && !matches!(
+                            self.id,
+                            "solid.box"
+                                | "solid.cylinder"
+                                | "solid.sphere"
+                                | "solid.torus"
+                                | "solid.cone"
+                                | "solid.extrude"
+                                | "solid.revolve"
+                                | "solid.loft"
+                                | "solid.sweep"
+                                | "solid.pipe"
+                                | "solid.combine"
+                                | "solid.fillet"
+                                | "solid.chamfer"
+                                | "solid.shell"
+                                | "solid.mirror"
+                                | "solid.pattern.rectangular"
+                                | "solid.pattern.circular"
+                                | "solid.pattern.path"
+                        )) =>
+            {
+                return Err("This operation is unavailable in Voxel/Grid designs".into());
+            }
+            _ => {}
+        }
         if let Some(entry) = &s.active_sheet_sketch
             && matches!(self.id, "drawing.create" | "drawing.open" | "drawing.close" | "drawing.delete")
             && !(entry.view.is_some() && matches!(self.id, "drawing.open" | "drawing.close"))
@@ -912,6 +951,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(sketch_3d::ink::COMMANDS.iter());
     v.extend(surface_analysis::COMMANDS.iter());
     v.extend(surface_boundary::COMMANDS.iter());
+    v.extend(structures::COMMANDS.iter());
     v.extend(surface::COMMANDS.iter());
     v.extend(surface_match::COMMANDS.iter());
     v.extend(surface_morph::COMMANDS.iter());
@@ -968,6 +1008,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(motion_simulate::load_case::COMMANDS.iter());
     v.extend(panels::COMMANDS.iter());
     v.extend(config::COMMANDS.iter());
+    v.extend(gear_train::COMMANDS.iter());
     v.extend(gears::COMMANDS.iter());
     v.extend(parts::COMMANDS.iter());
     v.extend(pulleys::COMMANDS.iter());
@@ -1051,6 +1092,7 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(drawing_ui::COMMANDS.iter());
     v.extend(render::COMMANDS.iter());
     v.extend(render_ui::COMMANDS.iter());
+    v.extend(kraftburg::COMMANDS.iter());
     v
 }
 

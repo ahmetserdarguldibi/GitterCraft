@@ -2029,6 +2029,11 @@ impl Model {
     }
 
     fn adopt_with(doc: &Document, saved: &SavedModel, fingerprints_match: bool, final_only: bool, evaluate_missing: bool) -> Result<Model> {
+        // Cached mesh records omit the scalar fields needed by later Combine and
+        // component transfers. Replay the history instead of adopting a display-only body.
+        if doc.supports_voxels() {
+            return Err(bad("saved model: voxel fields need reevaluation"));
+        }
         if doc.features.iter().any(|f| matches!(f.kind, FeatureKind::FrameMember { .. } | FeatureKind::FrameCope { .. }))
             && saved.records.get("round_member_records").and_then(Json::as_u64) != Some(1)
         {

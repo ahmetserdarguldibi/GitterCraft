@@ -24,5 +24,8 @@ serde = { version = "1", features = ["derive"] }
 # std's methods call the platform's C library.
 libm = "0.2.16"
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = "1.12"
+
 [lints]
 workspace = true

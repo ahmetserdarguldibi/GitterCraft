@@ -1143,7 +1143,8 @@ pub struct CombineParams {
     /// What a join makes of pieces that share no face. Default: separate.
     #[serde(default)]
     pub touching: Option<TouchingParam>,
-    /// Keep the tool bodies as they are. Default: false (the combine uses them up).
+    /// Keep the tool bodies as they are. Default: false. In a hybrid design, any grid input
+    /// makes a separate grid result and preserves both the target and the tools.
     #[serde(default)]
     pub keep_tools: Option<bool>,
     /// A cut only: how far each tool is grown along its faces' outward normals before it cuts

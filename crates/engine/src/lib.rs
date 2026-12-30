@@ -8431,6 +8431,8 @@ fn same_but_features(a: &Document, b: &Document) -> bool {
         format_pending,
         name,
         units,
+        modeling_mode,
+        voxel_spacing,
         certify_geometry,
         metadata,
         params,
@@ -8503,6 +8505,8 @@ fn same_but_features(a: &Document, b: &Document) -> bool {
         && *format_pending == b.format_pending
         && *name == b.name
         && *units == b.units
+        && *modeling_mode == b.modeling_mode
+        && *voxel_spacing == b.voxel_spacing
         && *certify_geometry == b.certify_geometry
         && *metadata == b.metadata
         && *params == b.params

@@ -476,6 +476,147 @@ fn show_value(r: &Row) -> String {
     }
 }
 
+/// One uncommitted expression in the sketch palette. Reuse the parameter table's
+/// revision cache, expression checker and scratch-session preview.
+pub(crate) struct SketchParameters {
+    sketch: u64,
+    table: ParamsDialog,
+    name: String,
+    original: String,
+    expression: String,
+    links: Vec<String>,
+}
+
+impl SketchParameters {
+    fn dirty(&self) -> bool {
+        self.expression != self.original
+    }
+
+    pub(crate) fn preview_commands(&self) -> Option<Vec<(String, Value)>> {
+        self.table.preview_commands()
+    }
+
+    fn select(&mut self, all: &[Row], row: &Row) {
+        self.links = connections(all, row);
+        self.name.clone_from(&row.name);
+        self.original.clone_from(&row.expression);
+        self.expression.clone_from(&row.expression);
+        self.table.preview = None;
+        self.table.error = None;
+    }
+}
+
+pub(crate) fn expire_sketch_edit(app: &mut SolveApp) {
+    if let Some(p) = &app.sketch_parameters
+        && (app.session.active_sketch != Some(p.sketch)
+            || app.params.is_some()
+            || app.dialog.is_some()
+            || p.table.listed.as_ref().is_none_or(|((doc, _), _)| *doc != app.session.document_id))
+    {
+        app.sketch_parameters = None;
+    }
+}
+
+fn connections(all: &[Row], row: &Row) -> Vec<String> {
+    let mut links = Vec::new();
+    for input in all.iter().filter(|r| r.readers.contains(&row.name)) {
+        links.push(format!("{} → {}", input.name, row.name));
+    }
+    for output in &row.readers {
+        links.push(format!("{} → {}", row.name, output.strip_prefix("Feature:").unwrap_or(output)));
+    }
+    links
+}
+
+pub(crate) fn sketch_section(app: &mut SolveApp, ui: &mut egui::Ui) {
+    expire_sketch_edit(app);
+    let Some(sketch) = app.session.active_sketch else { return };
+    let mut current = app.sketch_parameters.take();
+    let title = tr!("ui.parameters");
+    ui_kit::section(ui, "sketch_parameters", title, false, |ui| {
+        if app.params.is_some() || app.dialog.is_some() {
+            return;
+        }
+        let mut p = current.take().unwrap_or_else(|| {
+            Box::new(SketchParameters {
+                sketch,
+                table: ParamsDialog::new(),
+                name: String::new(),
+                original: String::new(),
+                expression: String::new(),
+                links: Vec::new(),
+            })
+        });
+        let changed = p.table.listed.as_ref().is_none_or(|((_, rev), _)| *rev != app.session.model_revision());
+        let all = redesign::listed(app, &mut p.table);
+        let world = crate::open_meshing::session_world(&app.session);
+        let dimensions: std::collections::BTreeSet<_> =
+            world.sketch(sketch).into_iter().flat_map(|s| &s.sketch.constraints).filter_map(|c| c.param.as_deref()).collect();
+        let choices: Vec<_> =
+            all.iter().filter(|r| !r.read_only && !is_text_param(r) && (r.source == "user" || dimensions.contains(r.name.as_str()))).collect();
+        let names: Vec<_> = choices.iter().map(|r| r.name.as_str()).collect();
+        let mut index = names.iter().position(|n| *n == p.name).unwrap_or_default();
+        if !choices.is_empty() {
+            ui.add_enabled_ui(!p.dirty(), |ui| {
+                ui_kit::dropdown(ui, "sketch_parameter", &mut index, &names);
+            });
+        }
+        if let Some(row) = choices.get(index) {
+            if changed || p.name != row.name {
+                p.select(&all, row);
+            }
+            let previous = p.expression.clone();
+            let (enter, field) = ui.push_id(&row.name, |ui| ui_kit::checked_field(ui, &mut p.expression, "", p.table.error.is_some())).inner;
+            crate::scenario::publish_handle("sketch_palette:expression", field.rect.center());
+            if previous != p.expression {
+                p.table.error = None;
+            }
+            let checked = check_cached(app, &mut p.table, &p.expression, &row.unit);
+            let valid = checked.is_ok() && !p.expression.trim().is_empty();
+            p.table.preview = (p.dirty() && valid && app.preferences.parameters_apply_live && p.table.error.is_none())
+                .then(|| (row.name.clone(), p.expression.clone()));
+            if let Some(error) = p.table.error.as_ref().or(checked.as_ref().err()) {
+                ui_kit::text(ui, error, ui_kit::Text::Error("sketch_parameter"));
+            } else if let Ok(value) = checked {
+                ui_kit::text(ui, &value, ui_kit::Text::MonoCell);
+            }
+            if p.dirty() {
+                let (cancel, apply) = ui_kit::wide_secondary_and_primary(ui, tr!("ui.cancel"), tr!("ui.apply"));
+                if cancel.clicked() {
+                    p.select(&all, row);
+                } else if valid && (enter || apply.clicked()) {
+                    let args = json!({"name":row.name,"expression":p.expression});
+                    match app.run_heavy("parameters.change", args) {
+                        Ok(_) => p.select(&all, row),
+                        Err(error) => {
+                            p.table.preview = None;
+                            p.table.error = Some(error);
+                        }
+                    }
+                }
+            }
+            if !p.links.is_empty() {
+                egui::ScrollArea::vertical()
+                    .id_salt(("param_links", &row.name))
+                    .max_height(solidcraft_theme::Tokens::get().control_height * 4.0)
+                    .show(ui, |ui| {
+                        for edge in &p.links {
+                            ui.label(edge);
+                        }
+                    });
+            }
+        } else {
+            p.table.preview = None;
+            p.expression.clone_from(&p.original);
+        }
+        if ui.add_enabled_ui(!p.dirty(), |ui| ui_kit::button(ui, tr!("cmd.parameters_change"), ui_kit::Button::Normal)).inner.clicked() {
+            open(app);
+            return;
+        }
+        app.sketch_parameters = Some(p);
+    });
+}
+
 /// Open the dialog (Change Parameters on the toolbar).
 pub fn open(app: &mut SolveApp) {
     let mut dialog = ParamsDialog::new();
@@ -501,6 +642,16 @@ pub(crate) fn close(app: &mut SolveApp) {
 /// Cancel before drawing the editors: egui has already blurred the focused TextEdit on Esc,
 /// and drawing it would apply its pending value through `lost_focus`.
 pub(crate) fn cancel_on_escape(app: &mut SolveApp, ctx: &egui::Context) -> bool {
+    if app.params.is_none()
+        && app.sketch_parameters.as_ref().is_some_and(|p| p.dirty())
+        && !crate::expression_complete::open_state(ctx).0
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        app.sketch_parameters = None;
+        app.esc_handled = true;
+        app.last_escape = None;
+        return true;
+    }
     if !app.home.open
         && let Some(d) = app.params.as_mut()
         && (d.group_name.is_some() || d.redesign.naming.is_some() || d.redesign.demote.is_some())
@@ -3138,6 +3289,62 @@ mod tests {
         assert!(!h.app.session.undo.is_empty() && !h.app.session.redo.is_empty());
         let before = escape_state(&h);
         escape_closed(&mut h, &before, "10 mm");
+    }
+
+    #[test]
+    fn sketch_parameters_preview_dependencies_cancel_and_apply() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.preferences.parameters_apply_live = true;
+        h.app.run("parameters.add", json!({"name":"width","expression":"10 mm"})).unwrap();
+        h.app.run("parameters.add", json!({"name":"height","expression":"width * 2"})).unwrap();
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.app
+            .run(
+                "sketch.draw.dimensioned",
+                json!({
+                    "command":"sketch.circle.center","params":{"center":[0,0],"radius":10},
+                    "dimensions":{"diameter":"height"}
+                }),
+            )
+            .unwrap();
+        h.settle();
+        h.step(&json!({"click":{"handle":"dialog:section:Parameters"}})).unwrap();
+        h.frames(3);
+        let p = h.app.sketch_parameters.as_ref().unwrap();
+        let all = &p.table.listed.as_ref().unwrap().1;
+        let width = all.iter().find(|r| r.name == "width").unwrap();
+        assert!(connections(all, width).contains(&"width → height".to_owned()));
+        let name = p.name.clone();
+        let before = h.app.session.doc.to_json();
+        let undo = h.app.session.undo.len();
+        escape_type(&mut h, "sketch_palette:expression", "wid");
+        assert!(crate::expression_complete::open_state(&h.ctx).0);
+        h.step(&json!({"key":"Tab"})).unwrap();
+        assert_eq!(h.app.sketch_parameters.as_ref().unwrap().expression, "width");
+        escape_type(&mut h, "sketch_palette:expression", "35 mm");
+        h.frames_after_preview(6);
+        assert!(!h.app.preview.sketches.is_empty(), "{:?}", h.app.preview.error);
+        let commands = h.app.sketch_parameters.as_ref().unwrap().preview_commands().unwrap();
+        assert_eq!(commands[0].1["expression"], "35 mm");
+        let preview = h.app.session.preview_world(&commands).unwrap();
+        let sketch = h.app.session.active_sketch.unwrap();
+        assert!(
+            crate::preview::sketch_changes(preview.before.sketch(sketch), preview.after.sketches.iter().find(|s| s.feature == sketch).unwrap())
+                .is_some()
+        );
+        assert_eq!(before, h.app.session.doc.to_json());
+        h.step(&json!({"key":"Escape"})).unwrap();
+        h.frames(2);
+        assert!(!h.app.sketch_parameters.as_ref().unwrap().dirty());
+        assert_eq!(before, h.app.session.doc.to_json());
+        escape_type(&mut h, "sketch_palette:expression", "35 mm");
+        h.step(&json!({"key":"Enter"})).unwrap();
+        h.settle();
+        assert_eq!(h.app.session.undo.len(), undo + 1);
+        assert_eq!(rows(&mut h.app).iter().find(|r| r.name == name).unwrap().expression, "35 mm");
+        h.app.run("edit.undo", json!({})).unwrap();
+        assert_eq!(before, h.app.session.doc.to_json());
     }
 
     #[test]

@@ -349,18 +349,14 @@ pub struct NavigatorAxis {
 /// `axes` are the six signed axes as the caller's camera poses them.
 pub fn paint_navigation_axes(p: &Painter, rect: Rect, axes: &[NavigatorAxis]) {
     let Some((p, scale)) = navigation_canvas(p, rect) else { return };
-    let t = Tokens::get();
-    let c = rect.center();
-    p.circle(c, 46.0 * scale, t.overlay.gamma_multiply(0.35), Stroke::new(scale, t.border.gamma_multiply(0.75)));
-    let mut tips: Vec<_> =
-        axes.iter().map(|axis| (axis, c + crate::view_compass::tip_offset([f64::from(axis.screen.x), f64::from(axis.screen.y)]) * scale)).collect();
-    tips.sort_by(|a, b| a.0.depth.total_cmp(&b.0.depth));
-    for (index, (axis, at)) in tips.iter().enumerate() {
-        if index == 3 {
-            p.circle(c, 3.6 * scale, t.text.gamma_multiply(0.9), Stroke::new(1.4 * scale, t.panel));
-        }
-        crate::icons::glyphs::axis_tip_scaled(&p, c, axis.name, axis.direction, *at, axis.depth, false, t, scale);
-    }
+    let tips: Vec<_> = axes
+        .iter()
+        .map(|axis| {
+            let offset = crate::view_compass::tip_offset([f64::from(axis.screen.x), f64::from(axis.screen.y)]);
+            (axis.name, axis.direction, rect.center() + offset * scale, axis.depth)
+        })
+        .collect();
+    crate::view_compass::paint_cube(&p, &tips, scale);
 }
 
 /// An original flanged body in the navigator palette: the user's chosen body stands in its place.

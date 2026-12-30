@@ -673,6 +673,7 @@ pub(crate) fn owns_pointer(app: &SolveApp, proj: &Proj, p: Pos2) -> bool {
     crate::joint_handles::owns_pointer(app, proj, p)
         || app.dialog.as_ref().and_then(|d| crate::dialogs_move::triad(app, d)).is_some_and(|t| crate::gizmo::contains_pointer(proj, &t, p))
         || app.dialog.as_ref().and_then(|d| crate::dialogs::section_triad(app, d)).is_some_and(|t| crate::gizmo::contains_pointer(proj, &t, p))
+        || app.dialog.as_ref().and_then(|d| crate::dialogs_structures::triad(app, d)).is_some_and(|t| crate::gizmo::contains_pointer(proj, &t, p))
         || app
             .dialog
             .as_ref()
@@ -762,6 +763,14 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
             app.dialog = Some(d);
             return;
         }
+    }
+    if let Some(t) = crate::dialogs_structures::triad(app, &d) {
+        let step = snap_step(app.cam.half_height(), grid_ctx);
+        if let Some(g) = crate::gizmo::show(ui, painter, proj, egui::Id::unique("sc_structure_triad"), &t, step) {
+            crate::dialogs_structures::drag(app, &mut d, &t, g, step);
+        }
+        app.dialog = Some(d);
+        return;
     }
     if matches!(d.kind, Kind::TransformFace { .. }) {
         if let Some(t) = crate::dialogs::transform_face::triad(app, &d)

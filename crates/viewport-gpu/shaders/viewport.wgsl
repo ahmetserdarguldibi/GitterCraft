@@ -160,7 +160,10 @@ fn material_at(i: u32) -> vec2<u32> {
 /// past the material texture has none (a load out of range is not defined).
 fn finish_h(i: u32, hatch: u32) -> u32 {
     let at = material_at(i);
-    if (at.y + 3u >= textureDimensions(pbr_materials).y || textureLoad(pbr_materials, at, 0).w < 0.5) { return hatch; }
+    if (at.y + 3u >= textureDimensions(pbr_materials).y) { return hatch; }
+    let kind = textureLoad(pbr_materials, at, 0).w;
+    if (kind < 0.5) { return hatch; }
+    if (kind > 1.5) { return hatch | (1u << 25u); }
     let p = clamp(textureLoad(pbr_materials, at + vec2<u32>(0u, 1u), 0).xy, vec2<f32>(0.0), vec2<f32>(1.0));
     let q = vec2<u32>(round(p * 255.0));
     return hatch | (q.x << 8u) | (q.y << 16u) | (1u << 24u);
@@ -1339,6 +1342,18 @@ fn lit_color(i: TOut, visibility: f32, base: vec4<f32>, finish: bool) -> vec4<f3
         }
         let encoded=select(mapped*12.92,1.055*pow(mapped,vec3<f32>(1.0/2.4))-vec3<f32>(0.055),mapped>vec3<f32>(0.0031308));
         return vec4<f32>(encoded,base.a);
+    }
+    // Soft upper-left key and broad highlight, fixed to the camera as
+    // the yarn rotates. Preserve explicit product lights and contact shadows.
+    if (finish && (i.h & (1u << 25u)) != 0u) {
+        let axes = transpose(u.vp);
+        let right = normalize(axes[0].xyz);
+        let up = normalize(axes[1].xyz);
+        let local = vec3<f32>(dot(n, right), dot(n, up), dot(n, v));
+        let diffuse = saturate(dot(local, vec3<f32>(-0.38, 0.55, 0.74)));
+        let gloss = pow(saturate(dot(local, vec3<f32>(-0.2, 0.3, 0.93))), 24.0);
+        let rgb = base.rgb * (0.35 + 0.65 * diffuse) + vec3<f32>(0.314 * gloss);
+        return out_color(vec4<f32>(min(rgb * visibility, vec3<f32>(1.0)), base.a));
     }
     if (finish && finishes()) {
         // A face with a finish is shaded with it; a face without one keeps the plain shading

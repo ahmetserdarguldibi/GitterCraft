@@ -872,25 +872,35 @@ fn compass_keeps_signed_targets_hover_and_clicks_at_both_scales() {
             h.app.preferences.look_at_anim = false;
             h.settle();
             let outer = crate::scenario::rect_of("axis_view:outer").unwrap();
-            assert_eq!(outer.size(), vec2(116.0, 116.0));
+            assert_eq!(outer.size(), vec2(132.0, 132.0));
+            let centre = outer.center() - vec2(0.0, crate::viewport::AXIS_CENTER_LIFT);
+            for button in [-1.0, 1.0].into_iter().flat_map(|side| crate::view_compass::roll_targets(centre, side)) {
+                assert!(outer.contains_rect(button));
+            }
             for (name, direction) in [("x", Vec3::X), ("-x", -Vec3::X), ("y", Vec3::Y), ("-y", -Vec3::Y), ("z", Vec3::Z), ("-z", -Vec3::Z)] {
                 h.call("ui.view", json!({"view":"home"}));
                 h.settle();
+                // Show the opposite octant for faces hidden behind the home view.
+                if h.app.cam.back().dot(direction) < 0.0 {
+                    h.app.cam.yaw += std::f64::consts::PI;
+                    h.app.cam.pitch = -h.app.cam.pitch;
+                    h.frames(2);
+                }
                 let centre = outer.center() - vec2(0.0, crate::viewport::AXIS_CENTER_LIFT);
                 let tips = axis_tips(&h.app.cam, centre);
                 let (r, u, _) = h.app.cam.basis();
-                let p = centre + vec2((direction.dot(r) * 38.0 * 0.84) as f32, -(direction.dot(u) * 38.0 * 0.84) as f32);
+                let p = centre + vec2(0.0, 7.0) + vec2(direction.dot(r) as f32, -direction.dot(u) as f32) * 24.0;
                 assert_eq!(crate::scenario::handle_at(&format!("axis_view:{name}")), Some(p));
-                for offset in [vec2(0.0, 0.0), vec2(14.9, 0.0), vec2(15.1, 0.0)] {
-                    let sample = p + offset;
-                    let expected = tips.iter().enumerate().rev().find(|(_, tip)| tip.2.distance(sample) <= 15.0).map(|(i, _)| i);
-                    assert_eq!(axis_hit(&tips, sample), expected);
+                for sample in [p, p + vec2(3.0, 2.0)] {
+                    assert_eq!(axis_hit(&tips, sample).map(|i| tips[i].0), Some(name));
                     h.call("ui.move", json!({"x":sample.x,"y":sample.y}));
-                    assert_eq!(crate::scenario::count_of("axis_view_highlights"), Some(f64::from(u8::from(expected.is_some()))));
-                    if let Some(i) = expected {
-                        assert!(crate::scenario::handle_at(&format!("axis_view_hover:{}", tips[i].0)).is_some());
-                    }
+                    assert_eq!(crate::scenario::count_of("axis_view_highlights"), Some(1.0));
+                    assert!(crate::scenario::handle_at(&format!("axis_view_hover:{name}")).is_some());
                 }
+                let outside = centre + vec2(46.0, 20.0);
+                assert_eq!(axis_hit(&tips, outside), None);
+                h.call("ui.move", json!({"x":outside.x,"y":outside.y}));
+                assert_eq!(crate::scenario::count_of("axis_view_highlights"), Some(0.0));
                 h.call("ui.click", json!({"x":p.x,"y":p.y}));
                 assert!(h.app.cam.back().dist(direction) < 1e-5, "{mode:?}, {scale}, {name}");
                 let p = crate::scenario::handle_at(&format!("axis_view:{name}")).unwrap();
@@ -1033,6 +1043,7 @@ fn toast_stays_in_free_content_above_history_and_navigation() {
                     let content = crate::shell::content_rect(&h.app, layout.viewport);
                     let mut obstacles = crate::shell::covered_rects(&h.app);
                     obstacles.extend([layout.navigation, layout.axis_view]);
+                    obstacles.extend(crate::grid_button::rect(&h.app));
                     // The default place: the bottom of the corner column (#7893), in the view the
                     // bottom navigation leaves: #19655 lifts window messages above it by the
                     // navigation's height + NAV_BOTTOM + space_8 (owner-approved).
@@ -3860,4 +3871,28 @@ fn a_kept_lookup_lights_every_edge_of_a_mesh_from_one_pass() {
     let kept: Vec<_> = m.edges.iter().map(|e| edge_normals(&m, e)).collect();
     assert_eq!(MESH_PASSES.with(std::cell::Cell::get), 1, "one pass for every edge");
     assert_eq!(kept, fresh, "the same normals as the one-edge lookup");
+}
+
+/// The icon in the view's corner shows and hides the grid, clear of the panels and the
+/// navigation bar, and its click never reaches the model.
+#[test]
+fn the_corner_button_shows_and_hides_the_grid() {
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length":10,"width":10,"height":10})).unwrap();
+    h.frames(3);
+    let view = h.app.viewport.rect.unwrap();
+    let r = crate::grid_button::rect(&h.app).expect("the button is placed");
+    assert_eq!(crate::scenario::rect_of("view:grid"), Some(r), "drawn where it was placed");
+    assert!(view.contains_rect(r) && r.center().x > view.center().x && r.center().y > view.center().y, "{r:?} in the corner of {view:?}");
+    assert!(crate::shell::covered_rects(&h.app).iter().all(|o| !o.intersects(r)), "clear of the panels");
+    assert!(!h.app.viewport.layout.as_ref().unwrap().navigation.intersects(r), "clear of the navigation bar");
+    assert!(h.app.ui.show_grid);
+    let selection = h.app.session.selection.clone();
+    for on in [false, true] {
+        h.step(&json!({"click":{"handle":"view:grid"}})).unwrap();
+        h.frames(2);
+        assert_eq!(h.app.ui.show_grid, on);
+        assert_eq!(crate::grid_button::rect(&h.app), Some(r), "the button keeps its place");
+    }
+    assert_eq!(h.app.session.selection, selection, "the model under it is not picked");
 }

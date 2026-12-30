@@ -10124,3 +10124,21 @@ fn issue_33643_rectangular_trimmed_surface_honours_senses() {
         assert!(faces[0].forward, "expected outward face normal");
     }
 }
+
+#[test]
+fn mesh_step_spline_shell_round_trip() {
+    use solidcore_record::Vec3;
+    let points = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(0.3, 0.3, -0.06)];
+    let faces = [[0, 2, 4], [2, 1, 4], [1, 0, 4], [0, 1, 3], [1, 2, 3], [2, 0, 3]];
+    let mesh = [("Cap", points.as_slice(), faces.as_slice())];
+    let text = crate::mesh::mesh_step(&mesh, Some(0.005)).unwrap();
+    assert_eq!(text.matches("RATIONAL_B_SPLINE_SURFACE(").count(), 6);
+    let solid = one_solid(&p21::parse(&text).unwrap());
+    assert!(!solid.sheet);
+    assert_eq!(counts(&solid.brep), [2, 1, 6, 9, 5]);
+    let faceted = crate::mesh::mesh_step(&mesh, None).unwrap();
+    assert!(faceted.contains("FACETED_BREP("));
+    let open = [("Open", points.as_slice(), &faces[..5])];
+    assert!(crate::mesh::mesh_step(&open, Some(0.01)).is_err());
+    assert!(crate::mesh::mesh_step(&open, None).is_err());
+}

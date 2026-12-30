@@ -507,6 +507,27 @@ fn a_narrow_tree_row_keeps_the_instance_number_of_a_long_part_name() {
 }
 
 #[test]
+fn row_label_icon_reserves_space_only_for_its_own_label() {
+    let ctx = crate::test_support::context();
+    let draw = |ui: &mut Ui| {
+        scope(ui, |ui| {
+            ui.scope_builder(egui::UiBuilder::new().ui_stack_info(row_label_icon("axis")), |ui| {
+                with_row_label_tooltip(ui, "Reference direction", |ui| row(ui, "Axis", |ui| ui.label("Z")));
+            });
+            row(ui, "Pitch", |ui| ui.label("10"));
+        });
+    };
+    for _ in 0..3 {
+        frame(&ctx, vec![], draw);
+    }
+    let output = frame_output(&ctx, vec![], draw);
+    let left = |label: &str| text_shapes(&output).find(|s| s.galley.text() == label).unwrap().pos.x;
+    let t = Tokens::get();
+    assert!((left("Axis") - left("Pitch") - t.form_icon_size - t.space_4).abs() < 1.0);
+    assert!((left("Z") - left("10")).abs() < 1.0);
+}
+
+#[test]
 fn row_label_tooltips_override_full_label_text_only_inside_their_scope() {
     let label = "A long parameter label that must elide";
     let tip = "What this parameter controls";

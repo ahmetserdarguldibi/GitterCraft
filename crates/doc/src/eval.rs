@@ -12,6 +12,8 @@ mod placed_mesh;
 mod placement_reuse;
 #[path = "eval_plane_trim.rs"]
 mod plane_trim;
+#[path = "eval_voxel.rs"]
+mod voxel;
 
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::eval::{CurveEval as _, RecordEval as _};
@@ -105,6 +107,11 @@ type CamCurves = Vec<Vec<Vec3>>;
 /// A body in the evaluated model.
 #[derive(Clone, Debug)]
 pub struct ModelBody {
+    /// Scalar samples drive subsequent voxel operations, never the display triangles.
+    pub voxel: Option<Arc<cad_geom::structures::voxel::Volume>>,
+    voxel_stock: Option<Arc<cad_geom::structures::voxel::Volume>>,
+    /// Original exact geometry and the ordered fields of this mesh result.
+    structures: Option<Arc<(Body, Vec<cad_geom::structures::Layer>)>>,
     /// Physical round-member data, valid only for the exact shape it certifies.
     pub(crate) round_member: Option<Arc<crate::frame_cope::CertifiedMember>>,
     pub name: String,
@@ -365,6 +372,22 @@ const CUTS_KEPT: usize = 2;
 const SECTIONS_KEPT: usize = 2;
 
 impl ModelBody {
+    /// Only a standalone generated network gets the yarn preview finish.
+    pub fn is_yarn_network(&self) -> bool {
+        self.voxel.is_some()
+            && self.structures.as_ref().is_some_and(|s| matches!(s.1.as_slice(), [layer] if layer.family == "network" && layer.face.is_none()))
+    }
+
+    /// Snapshot just the immutable fields needed for a background Weave inspection.
+    pub fn weave_inspection(
+        &self,
+    ) -> Option<impl FnOnce() -> std::result::Result<cad_geom::structures::network::WeaveReport, &'static str> + Send + 'static> {
+        let grid = self.voxel.clone()?;
+        let stock = self.voxel_stock.clone()?;
+        let layer = self.structures.as_ref()?.1.iter().rev().find(|l| l.family == "network")?.clone();
+        Some(move || cad_geom::structures::network::weave_report(&layer, &stock, &grid))
+    }
+
     /// This body, an operand of the feature being evaluated, cut (`bop`) by `tools` in turn;
     /// `None` when nothing is left. A body of the model before the feature, cut by tools that all
     /// have a recipe, remembers what that gave: a later
@@ -520,6 +543,9 @@ impl ModelBody {
     /// A newly evaluated body with empty caches; a constructor adds its provenance afterward.
     pub fn new(name: String, body: Body, feature: u64) -> Self {
         ModelBody {
+            voxel: None,
+            voxel_stock: None,
+            structures: None,
             round_member: None,
             name,
             source_name: None,
@@ -810,7 +836,7 @@ impl ModelBody {
         }
         match self.mesh_placement.as_deref() {
             Some(placed) => self.mesh.get_or_init(|| placed.mesh()).clone(),
-            None => placed_mesh::reference_mesh(&self.body, &self.mesh, &self.plan, self.display_tol()),
+            None => placed_mesh::reference_mesh(&self.body, &self.mesh, &self.plan, self.display_tol(), self.voxel.is_some()),
         }
     }
 
@@ -4488,6 +4514,13 @@ pub(crate) fn copier_after(doc: &Document, at: usize) -> bool {
 fn fingerprint(doc: &Document, prev: u64, f: &Feature, vals: &BTreeMap<String, Value>, rolled_back: bool, steps: &ImportDigests) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     prev.hash(&mut h);
+    if doc.supports_voxels() {
+        doc.modeling_mode.hash(&mut h);
+        doc.voxel_spacing.map(f64::to_bits).hash(&mut h);
+    }
+    if matches!(f.kind, FeatureKind::Structure { .. }) && crate::progress::drafts(f.id) {
+        "draft".hash(&mut h);
+    }
     rolled_back.hash(&mut h);
     vals.get(DESIGN_LEN).map(|v| v.v.to_bits()).hash(&mut h);
     let cached = hash_feature_json(f, steps, &mut h);
@@ -15524,12 +15557,22 @@ fn apply_traced_with(
     seed_names: &[String],
     cut_slots: usize,
 ) -> Result<()> {
+    if doc.modeling_mode == Some(crate::ModelingMode::Voxel) {
+        return Err(DocError::Invalid("CAD tools cannot supply Voxel/Grid operations".into()));
+    }
     // Participants: the feature's own targets, else its explicit participants, else the bodies
     // of its component (and what it made itself): other components are left alone.
     let targets: &[String] = if targets.is_empty() { &f.participants } else { targets };
     let all = targets.len() == 1 && targets.first().is_some_and(|t| t == "*");
     let named = !all && !targets.is_empty();
     let mut target_idx = boolean_targets(doc, state, f, targets, true)?;
+    if doc.modeling_mode == Some(crate::ModelingMode::Hybrid) {
+        // Implicit CAD operations must never consume sampled bodies.
+        if named && target_idx.iter().any(|&i| state.bodies.get(i).is_some_and(|b| b.voxel.is_some())) {
+            return Err(DocError::Invalid("Use Combine to mix CAD and voxel bodies".into()));
+        }
+        target_idx.retain(|&i| state.bodies.get(i).is_some_and(|b| b.voxel.is_none()));
+    }
     // A surface body is no solid to join a solid tool with: the union of the two fails in the
     // kernel. A join that names no target leaves the surface bodies alone, Thicken's own source
     // among them (#12326), and joins the solids; with none it makes a new body. A named surface
@@ -27064,6 +27107,36 @@ fn new_surface_faces(old: &Body, new: &Body) -> Vec<bool> {
         .collect()
 }
 
+// Count connected surface patches by shared vertex IDs. This is diagnostic only.
+// Separate closed surfaces can also be cavities, so never discard one by size.
+fn structure_shells(count: usize, triangles: &[[u32; 3]]) -> usize {
+    fn root(parents: &mut [usize], mut i: usize) -> Option<usize> {
+        while let Some(&p) = parents.get(i) {
+            if p == i {
+                return Some(i);
+            }
+            let grand = *parents.get(p)?;
+            *parents.get_mut(i)? = grand;
+            i = grand;
+        }
+        None
+    }
+    let mut parents: Vec<_> = (0..count).collect();
+    let mut components = count;
+    for &[a, b, c] in triangles {
+        for v in [b, c] {
+            if let (Some(left), Some(right)) = (root(&mut parents, a as usize), root(&mut parents, v as usize))
+                && left != right
+                && let Some(parent) = parents.get_mut(left)
+            {
+                *parent = right;
+                components = components.saturating_sub(1);
+            }
+        }
+    }
+    components
+}
+
 /// Whether a cut left every body in `before` with the same material as before: identical body,
 /// or no new face surface and either every face traced to the body itself or the exact same
 /// volume (#9969, #18825). Measuring volumes takes far longer than the cut, so it runs only when
@@ -33881,6 +33954,46 @@ fn eval_feature_kind(
     history: &ReplayHistory<'_>,
     sources: Option<&SourceStates>,
 ) -> Result<()> {
+    if doc.modeling_mode == Some(crate::ModelingMode::Cad) && matches!(f.kind, FeatureKind::Structure { .. }) {
+        return Err(DocError::Invalid("Structures require a Voxel/Grid design".into()));
+    }
+    if doc.modeling_mode == Some(crate::ModelingMode::Voxel)
+        && !matches!(
+            f.kind,
+            FeatureKind::Sketch { .. }
+                | FeatureKind::ConstructionPlane { .. }
+                | FeatureKind::ConstructionAxis { .. }
+                | FeatureKind::ConstructionPoint { .. }
+                | FeatureKind::Box { .. }
+                | FeatureKind::Cylinder { .. }
+                | FeatureKind::Sphere { .. }
+                | FeatureKind::Torus { .. }
+                | FeatureKind::Cone { .. }
+                | FeatureKind::Extrude { .. }
+                | FeatureKind::Revolve { .. }
+                | FeatureKind::Sweep { .. }
+                | FeatureKind::Pipe { .. }
+                | FeatureKind::Loft { .. }
+                | FeatureKind::Combine { .. }
+                | FeatureKind::MeshImport { .. }
+                | FeatureKind::Structure { .. }
+                | FeatureKind::Remove { .. }
+                | FeatureKind::Pattern { .. }
+                | FeatureKind::Mirror { .. }
+                | FeatureKind::Shell { .. }
+                | FeatureKind::Fillet { .. }
+                | FeatureKind::Chamfer { .. }
+                | FeatureKind::Import { .. }
+                | FeatureKind::CapturePosition { .. }
+                | FeatureKind::BodyTransfer { .. }
+        )
+    {
+        return Err(DocError::Invalid("This feature has no Voxel/Grid implementation".into()));
+    }
+    use cad_geom::structures::voxel::Primitive as GridShape;
+    let use_grid = doc.modeling_mode == Some(crate::ModelingMode::Voxel);
+    let hybrid = doc.modeling_mode == Some(crate::ModelingMode::Hybrid);
+    let grid_body = |name: &str| hybrid && st.body(name).is_some_and(|b| b.voxel.is_some());
     // Its tools meet bodies in other placements where those are shown (#3383).
     let _frames = ToolFrames::install(doc, f, st);
     refuse_ambiguous_targets(doc, st, f, &f.participants)?;
@@ -34044,6 +34157,10 @@ fn eval_feature_kind(
             };
             let targets = &joined_face_targets(doc, st, f, *operation, resolved_targets);
             refuse_ambiguous_targets(doc, st, f, targets)?;
+            if use_grid {
+                let sampled = voxel::tool(doc, vals, st, f)?;
+                return voxel::apply(doc, st, f, targets, *operation, sampled);
+            }
             let mut constructor = None;
             let mut to_body = Vec::new();
             let tools = match feature_tools_with_constructor(doc, vals, f, st, &mut constructor, ModelBody::traced, &mut to_body, warning, true) {
@@ -34118,6 +34235,223 @@ fn eval_feature_kind(
             let extra: Vec<String> = if *operation == Operation::Join { to_body } else { Vec::new() };
             apply_traced_with(doc, st, f, tools, *operation, targets, &extra, &[], &[], 1)?;
             unchanged(st, warning);
+            Ok(())
+        }
+        FeatureKind::Structure {
+            domain_x,
+            domain_y,
+            domain_z,
+            position_x,
+            position_y,
+            position_z,
+            anchor,
+            profile,
+            caps,
+            operation,
+            columns,
+            rows,
+            tile,
+            controls,
+            weave_json,
+            body,
+            face,
+            heights,
+            equation,
+            section,
+            plies,
+            placement,
+            gap,
+            sampling,
+            wall,
+            wire_width,
+            offset_u,
+            offset_v,
+            grading,
+            level,
+            density,
+            density_end,
+            phase,
+            family,
+            pattern,
+            blend,
+            axis,
+            pitch,
+            thickness,
+            skin,
+            angle,
+            start,
+            end,
+            gradient,
+        } => {
+            if heights.len() > 4096 {
+                return Err(DocError::Invalid("Oversize height tile".into()));
+            }
+            if controls.len()
+                > if pattern == "Spline profile" {
+                    406
+                } else if matches!(pattern.as_str(), "Ring counts" | "Density curve" | "Thickness curve") {
+                    258
+                } else {
+                    192
+                }
+            {
+                return Err(DocError::Invalid("Too many control values".into()));
+            }
+            let mut layer = cad_geom::structures::Layer {
+                design: cad_geom::structures::network::Design {
+                    profile: profile.clone(),
+                    caps: caps.clone(),
+                    operation: operation.clone(),
+                    cage: controls.clone(),
+                    divisions: [*columns, *rows],
+                    tile: *tile,
+                    ..Default::default()
+                },
+                heights: if equation.is_empty() {
+                    heights.clone()
+                } else if family == "tune" && matches!(pattern.as_str(), "Custom field" | "Angular field") && heights.is_empty() {
+                    Vec::new()
+                } else if family == "texture" && heights.is_empty() {
+                    texture_tile(equation)?
+                } else {
+                    return Err(DocError::Invalid("Choose one texture source".into()));
+                },
+                section: section.clone(),
+                plies: *plies,
+                placement: placement.clone(),
+                gap: val(vals, gap, Kind::Length)?,
+                sampling: val(vals, sampling, Kind::Length)?,
+                wall: val(vals, wall, Kind::Length)?,
+                wire_width: val(vals, wire_width, Kind::Length)?,
+                offset_u: val(vals, offset_u, Kind::Length)?,
+                offset_v: val(vals, offset_v, Kind::Length)?,
+                grading: grading.clone(),
+                level: val(vals, level, Kind::Unitless)?,
+                phase: phase.clone(),
+                face: None,
+                family: family.clone(),
+                pattern: pattern.clone(),
+                blend: blend.clone(),
+                axis: axis.clone(),
+                pitch: val(vals, pitch, Kind::Length)?,
+                thickness: val(vals, thickness, Kind::Length)?,
+                skin: val(vals, skin, Kind::Length)?,
+                angle: val(vals, angle, Kind::Angle)?,
+                start: val(vals, start, Kind::Unitless)?,
+                end: val(vals, end, Kind::Unitless)?,
+                gradient: val(vals, gradient, Kind::Unitless)?,
+            };
+            layer.design.studio.density = val(vals, density, Kind::Unitless)?;
+            layer.design.studio.density_end = val(vals, density_end, Kind::Unitless)?;
+            if (family == "porous" && !controls.is_empty()) || (family == "network" && (layer.level != 0. || !controls.is_empty())) {
+                let mut change = layer.clone();
+                change.pattern = if family == "porous" { "Pore solver" } else { "Pitch lift" }.into();
+                layer.level = 0.;
+                cad_geom::structures::network::adjust(&mut layer, &change).map_err(|e| DocError::Invalid(e.into()))?;
+            }
+            let body = match (body, domain_x, domain_y, domain_z) {
+                (Some(body), None, None, None) => body,
+                (None, Some(x), Some(y), Some(z)) if doc.supports_voxels() && face.is_none() => {
+                    if !weave_json.is_empty() {
+                        voxel::import_yarn_paths(&mut layer, weave_json)?;
+                    }
+                    let size = Vec3::new(val(vals, x, Kind::Length)?, val(vals, y, Kind::Length)?, val(vals, z, Kind::Length)?);
+                    let at = |e: &Option<crate::Expr>| e.as_ref().map_or(Ok(0.), |e| val(vals, e, Kind::Length));
+                    let position = Vec3::new(at(position_x)?, at(position_y)?, at(position_z)?);
+                    let offset = cad_geom::structures::voxel::anchor_offset(anchor, size)
+                        .ok_or_else(|| DocError::Invalid(format!("Unknown reference point `{anchor}`")))?;
+                    return voxel::generate(doc, st, f, (position - offset, size), layer, warning);
+                }
+                _ => return Err(DocError::Invalid("Expected one target body or a complete voxel domain".into())),
+            };
+            let target = st.bodies.iter_mut().find(|b| b.name == *body).ok_or_else(|| DocError::Unknown(format!("body `{body}`")))?;
+            let (source, mut layers) = target.structures.as_deref().cloned().unwrap_or_else(|| (target.body.clone(), Vec::new()));
+            if target.voxel.is_some() && face.is_some() && !matches!(family.as_str(), "texture" | "weaven") {
+                return Err(DocError::Invalid("Select the grid body and a direction instead of a CAD face".into()));
+            }
+            if target.sheet || (source.is_mesh() && target.voxel.is_none()) {
+                return Err(DocError::Invalid("Select a closed CAD solid or its structure result".into()));
+            }
+            layer.face = if let Some(at) = face {
+                if let Some(stock) = target.voxel_stock.as_ref().or(target.voxel.as_ref()) {
+                    Some(stock.face_at([at.0.x, at.0.y, at.0.z]).map_err(|e| DocError::Invalid(e.into()))?)
+                } else {
+                    Some(source.face_within(at.0, target.display_tol())?.ok_or_else(|| DocError::reselect("face"))?)
+                }
+            } else {
+                None
+            };
+            if family == "tune" && pattern == "Angular field" {
+                layer.design.studio.field = Some(Arc::new(angular_field(equation)?));
+            }
+            if family == "tune" && pattern == "Custom field" {
+                layer.design.studio.field = Some(Arc::new(periodic_field(equation)?));
+            }
+            if family == "anatomy" {
+                if !doc.supports_voxels() {
+                    return Err(DocError::Invalid("Open a Voxel/Grid or Hybrid design".into()));
+                }
+                return voxel::anatomy::evaluate(doc, st, f, body, &layer);
+            }
+            if !weave_json.is_empty() {
+                voxel::import_yarn_paths(&mut layer, weave_json)?;
+            }
+            // A regional weave on legacy exact stock uses the volume weave
+            // evaluator. Carrier networks require the entire axial interval.
+            if doc.modeling_mode.is_none()
+                && family == "network"
+                && (layer.start != 0. || layer.end != 100.)
+                && cad_geom::structures::patterns("weaven").contains(&pattern.as_str())
+                && weave_json.is_empty()
+                && controls.is_empty()
+                && layer.level == 0.
+                && layer.placement.is_empty()
+                && layer.design.operation.is_empty()
+            {
+                layer.family = "weaven".into();
+                layer.placement = "Volume".into();
+            }
+            if family == "tune" && !doc.supports_voxels() {
+                return Err(DocError::Invalid("Open a Voxel/Grid or Hybrid design".into()));
+            }
+            if family == "tune" {
+                let prior = layers.last_mut().ok_or_else(|| DocError::Invalid("Select a body with a structure".into()))?;
+                cad_geom::structures::adjust(prior, &layer).map_err(|s| DocError::Invalid(s.into()))?;
+            } else {
+                layers.push(layer);
+            }
+            if hybrid && target.voxel.is_none() {
+                if face.is_some() {
+                    return Err(DocError::Invalid("Select the whole CAD solid to derive a voxel structure".into()));
+                }
+                let grid = voxel::in_frame(doc, target, doc.component_transform(f.component))?;
+                let mut result = ModelBody::new(String::new(), source, f.id);
+                result.voxel = Some(grid);
+                voxel::structure(doc, f.id, &mut result, layers, warning)?;
+                result.name = new_name(st, f, 0);
+                st.bodies.push(result);
+                return Ok(());
+            }
+            if doc.supports_voxels() {
+                return voxel::structure(doc, f.id, target, layers, warning);
+            }
+            let bounds = source.exact_bounds()?;
+            let (points, triangles) = kernel::probe::probe(&source, "structure", |probe| {
+                cad_geom::structures::build_with_memory(bounds, &layers, kernel::available_memory_bytes(), |origin, dir| {
+                    Some(probe.ray_hits(origin, dir)?.into_iter().map(|hit| (hit.distance, hit.face)).collect())
+                })
+            })?
+            .map_err(|why| DocError::Invalid(why.into()))?;
+            let mesh = kernel::mesh_body(&points, &triangles)?;
+            let shells = structure_shells(points.len(), &triangles);
+            if shells > 1 {
+                append_warning(
+                    warning,
+                    format!("Structure has {shells} disconnected mesh surfaces. Inspect loose fragments and enclosed cavities before export."),
+                );
+            }
+            *target = target.remade(Traced { body: mesh, lineage: None, recipe: None });
+            target.structures = Some(Arc::new((source, layers)));
             Ok(())
         }
         FeatureKind::CellGrid { targets, target_features, mode, .. } => {
@@ -34310,6 +34644,21 @@ fn eval_feature_kind(
         FeatureKind::ShaftSpline { .. } => shaft_spline::eval(vals, f, st, warning),
         FeatureKind::Shell { faces, thickness, body, direction, tangent_chain } => {
             let t = val(vals, thickness, Kind::Length)?;
+            if use_grid
+                || body.as_deref().is_some_and(grid_body)
+                || (hybrid && body.is_none() && st.bodies.len() == 1 && st.bodies.first().is_some_and(|b| b.voxel.is_some()))
+            {
+                if !faces.is_empty() || !matches!(direction.as_str(), "" | "inside") {
+                    return Err(DocError::Invalid("Voxel Shell supports a closed inward wall".into()));
+                }
+                let single = st.bodies.len() == 1;
+                let target = st
+                    .bodies
+                    .iter_mut()
+                    .find(|b| body.as_ref().map_or(single, |n| n.0 == b.name))
+                    .ok_or_else(|| DocError::Invalid("Select a grid body".into()))?;
+                return voxel::shell(doc, target, t);
+            }
             // No face opened (a closed hollow body) picks no body: the one there is, or the named one.
             let i = match (faces.is_empty(), body, st.bodies.len()) {
                 (true, None, 1) => 0,
@@ -35060,6 +35409,14 @@ fn eval_feature_kind(
             }
             let mats = own_copies(doc, vals, st, f)?;
             warn_inactive_pattern_skips(doc, st, f, warning)?;
+            if use_grid || bodies.iter().any(|b| grid_body(&b.0)) {
+                if !skipped_members(pattern).is_empty() || placements.iter().any(|p| !p.is_empty()) || body_name_template.is_some() {
+                    return Err(DocError::Invalid("Use a local voxel body pattern without member overrides".into()));
+                }
+                let slots = pattern_slots(vals, &mats, Some(pattern), FeatureId::DANGLING, false)?;
+                let transforms = slots.into_iter().filter_map(|s| s.transform).collect::<Vec<_>>();
+                return voxel::copies(doc, st, f, bodies, &transforms, *join);
+            }
             let before = st.bodies.len();
             if bodies.is_empty() {
                 if let Some(template) = body_name_template {
@@ -35126,6 +35483,12 @@ fn eval_feature_kind(
         }
         FeatureKind::Mirror { features, plane, bodies, combine, placements } => {
             let m = mirror_copy(doc, vals, st, f, plane)?;
+            if use_grid || bodies.iter().any(|b| grid_body(&b.0)) {
+                if placements.iter().any(|p| !p.is_empty()) {
+                    return Err(DocError::Invalid("Select local grid bodies".into()));
+                }
+                return voxel::copies(doc, st, f, bodies, &[m], *combine);
+            }
             if bodies.is_empty() {
                 replay(doc, vals, f, st, features, &[m], None, history, warning, sources)?;
                 warn_unlisted_pattern_sources(doc, f, features, warning);
@@ -35326,6 +35689,22 @@ fn eval_feature_kind(
         }
         FeatureKind::Fillet { edges, radius, body, .. } | FeatureKind::Chamfer { edges, distance: radius, body, .. } => {
             let r = val(vals, radius, Kind::Length)?;
+            if use_grid || body.as_deref().is_some_and(grid_body) {
+                let bevel = match &f.kind {
+                    FeatureKind::Fillet { style: crate::FilletStyle::Constant, faces, edge_radii, .. }
+                        if faces.is_empty() && edge_radii.is_empty() =>
+                    {
+                        false
+                    }
+                    FeatureKind::Chamfer { distance2: None, angle: None, .. } => true,
+                    _ => return Err(DocError::Invalid("Only a single grid corner size is supported".into())),
+                };
+                let name = body.as_deref().filter(|_| edges.is_empty()).ok_or_else(|| DocError::Invalid("Select a whole grid body".into()))?;
+                let i = named_target(doc, st, f, name)?;
+                let target = st.bodies.get_mut(i).ok_or_else(|| DocError::Unknown(name.into()))?;
+                append_warning(warning, "The operation affects the entire grid body and may remove thin details.".into());
+                return voxel::opening(doc, target, r, bevel);
+            }
             // A G2 corner is built by the corner construction alone, for a constant radius: any
             // other style (or a fitted radius) has no corner patch to repeat.
             if let FeatureKind::Fillet { corner: crate::FilletCorner::G2, style, fit, .. } = &f.kind
@@ -35622,6 +36001,16 @@ fn eval_feature_kind(
             let s = Vec3::new(val(vals, length, Kind::Length)?, val(vals, width, Kind::Length)?, val(vals, height, Kind::Length)?);
             let pivot = point(vals, corner)?;
             let corner = box_low_corner(pivot, s, *centred);
+            if use_grid && let Some(m) = turn {
+                let inv = crate::mat_inverse(m).ok_or_else(|| DocError::Invalid("Invalid grid transform".into()))?;
+                let sampled =
+                    cad_geom::structures::voxel::block(corner, s, pivot, m, &inv, doc.voxel_spacing.unwrap_or(0.5), kernel::available_memory_bytes())
+                        .map_err(|e| DocError::Invalid(e.into()))?;
+                return voxel::apply(doc, st, f, &[], *operation, sampled);
+            }
+            if use_grid {
+                return voxel::primitive(doc, st, f, *operation, GridShape::Block { low: corner, size: s });
+            }
             let b = turned_box(kernel::box_solid(corner, corner + s)?, pivot, turn.as_ref())?;
             let b = if matches!(operation, Operation::NewBody | Operation::Join) { b.with_box_certificate(f.id)? } else { b };
             let tool = crate::lineage::box_tool(b).with_recipe(tool_recipe_in(doc, f, vals, st));
@@ -35631,16 +36020,37 @@ fn eval_feature_kind(
             let axis = direction(vals, axis, "axis")?;
             let base = cylinder_base(vals, st, f, base, axis)?;
             let (radius, height) = (val(vals, radius, Kind::Length)?, val(vals, height, Kind::Length)?);
+            if use_grid {
+                return voxel::primitive(doc, st, f, *operation, GridShape::Frustum { base, axis, bottom: radius, top: radius, height });
+            }
             let b = kernel::cylinder(base, axis, radius, height)?;
             let b = if matches!(operation, Operation::NewBody | Operation::Join) { b.with_cylinder_certificate(f.id)? } else { b };
             let tool = crate::lineage::cylinder_tool(b).with_recipe(tool_recipe_in(doc, f, vals, st));
             warn_empty_cut(st, f, *operation, "a body", warning, |st| apply_traced(doc, st, f, vec![tool], *operation, &[]))
         }
         FeatureKind::Sphere { center, radius, operation } => {
+            if use_grid {
+                return voxel::primitive(
+                    doc,
+                    st,
+                    f,
+                    *operation,
+                    GridShape::Ball { center: point(vals, center)?, radius: val(vals, radius, Kind::Length)? },
+                );
+            }
             let b = kernel::sphere(point(vals, center)?, val(vals, radius, Kind::Length)?)?;
             warn_empty_cut(st, f, *operation, "a body", warning, |st| apply_traced(doc, st, f, vec![crate::lineage::sphere_tool(b)], *operation, &[]))
         }
         FeatureKind::Torus { center, major, minor, operation } => {
+            if use_grid {
+                return voxel::primitive(
+                    doc,
+                    st,
+                    f,
+                    *operation,
+                    GridShape::Ring { center: point(vals, center)?, major: val(vals, major, Kind::Length)?, minor: val(vals, minor, Kind::Length)? },
+                );
+            }
             let b = kernel::torus(point(vals, center)?, val(vals, major, Kind::Length)?, val(vals, minor, Kind::Length)?)?;
             warn_empty_cut(st, f, *operation, "a body", warning, |st| apply_op(doc, st, f, vec![b], *operation, &[]))
         }
@@ -35653,6 +36063,15 @@ fn eval_feature_kind(
             let (radius, top_radius, height) =
                 (val(vals, radius, Kind::Length)?, val(vals, top_radius, Kind::Length)?, val(vals, height, Kind::Length)?);
             let axis = direction(vals, axis, "axis")?;
+            if use_grid {
+                return voxel::primitive(
+                    doc,
+                    st,
+                    f,
+                    *operation,
+                    GridShape::Frustum { base: cylinder_base(vals, st, f, base, axis)?, axis, bottom: radius, top: top_radius, height },
+                );
+            }
             let tool = more::cone(cylinder_base(vals, st, f, base, axis)?, axis, radius, top_radius, height)?;
             warn_empty_cut(st, f, *operation, "a body", warning, |st| apply_traced(doc, st, f, vec![tool], *operation, &[]))
         }
@@ -35677,6 +36096,29 @@ fn eval_feature_kind(
                     "a placement places one tool, and this Combine has {}: combine each tool on its own",
                     resolved_tools.len()
                 )));
+            }
+            let derive_grid = grid_body(target) || resolved_tools.iter().any(|t| grid_body(t));
+            if (use_grid || derive_grid) && (offset.is_some() || !placement.is_empty()) {
+                return Err(DocError::Invalid("Position components before Voxel Combine and omit the clearance offset".into()));
+            }
+            if derive_grid {
+                // Evaluate in the new body's frame. Publish only the finished result,
+                // leaving both the exact topology and the source fields untouched.
+                let frame = doc.component_transform(f.component);
+                let dest = st.body(target).ok_or_else(|| DocError::Unknown(target.0.clone()))?;
+                if resolved_tools.is_empty() {
+                    return Err(DocError::Invalid("Select at least one Combine tool".into()));
+                }
+                let mut result = ModelBody::new(String::new(), dest.body.clone(), f.id);
+                result.voxel = Some(voxel::in_frame(doc, dest, frame)?);
+                for name in &resolved_tools {
+                    let tool = st.body(name).ok_or_else(|| DocError::Unknown(name.to_string()))?;
+                    let field = voxel::in_frame(doc, tool, frame)?;
+                    voxel::combine(doc, &mut result, &[field], *operation)?;
+                }
+                result.name = new_name(st, f, 0);
+                st.bodies.push(result);
+                return Ok(());
             }
             // A cut's clearance (#3774): each tool is grown by it before it cuts.
             let offset = match offset {
@@ -35714,6 +36156,25 @@ fn eval_feature_kind(
                         )));
                     }
                 }
+            }
+            if use_grid {
+                let dest = st.body(target).ok_or_else(|| DocError::Unknown(target.0.clone()))?;
+                let frame = body_world(doc, dest);
+                if resolved_tools.is_empty() {
+                    return Err(DocError::Invalid("Select at least one Combine tool".into()));
+                }
+                let mut result = dest.clone();
+                result.voxel = Some(voxel::in_frame(doc, dest, frame)?);
+                for name in &resolved_tools {
+                    let tool = st.body(name).ok_or_else(|| DocError::Unknown(name.to_string()))?;
+                    let field = voxel::in_frame(doc, tool, frame)?;
+                    voxel::combine(doc, &mut result, &[field], *operation)?;
+                }
+                *st.bodies.iter_mut().find(|b| b.name == *target).ok_or_else(|| DocError::Unknown(target.0.clone()))? = result;
+                if !keep_tools {
+                    st.bodies.retain(|b| !resolved_tools.iter().any(|n| n.0 == b.name));
+                }
+                return Ok(());
             }
             let mut tb = Vec::new();
             for t in &resolved_tools {
@@ -36108,10 +36569,16 @@ fn eval_feature_kind(
                         let name = copy_body_name(st, f, output, &mb.name);
                         copy_sheet(st, &mb.name, &name, &motion);
                         let mut copy_mb = ModelBody::traced_new(name, traced, f.id);
+                        if hybrid {
+                            voxel::move_field(doc, &mb, &motion, &mut copy_mb)?;
+                        }
                         copy_mb.repair_issue = mb.repair_issue.as_ref().map(|issue| retarget_repair_issue(issue, &mb.name, &copy_mb.name));
                         st.bodies.push(copy_mb);
                     } else if let Some(slot) = st.bodies.get_mut(i) {
                         *slot = moved_in_place(&mb, nb, &motion);
+                        if hybrid {
+                            voxel::move_field(doc, &mb, &motion, slot)?;
+                        }
                     }
                 }
             } else {
@@ -36122,6 +36589,9 @@ fn eval_feature_kind(
                     let nb = kernel::transform(&mb.body, t, origin, axis, ang)?;
                     if let Some(slot) = st.bodies.get_mut(i) {
                         *slot = moved_in_place(&mb, nb, &base_motion);
+                        if hybrid {
+                            voxel::move_field(doc, &mb, &base_motion, slot)?;
+                        }
                     }
                 }
             }
@@ -36237,7 +36707,19 @@ fn eval_feature_kind(
             let mut names = BodyNames::new(st);
             for (k, (name, b)) in mesh_bodies(meshes, prepared_meshes)?.into_iter().enumerate() {
                 let name = names.import_copy(&f.body_names, k, &name);
-                st.bodies.push(ModelBody::new(name, b, f.id));
+                let mut body = ModelBody::new(name, b, f.id);
+                if use_grid {
+                    voxel::mesh_stock(doc, &mut body)?;
+                } else if hybrid && body.body.is_closed_mesh() {
+                    // Linked designs carry mesh bodies as indexed triangles. Retain
+                    // the original boundary even when sampling at a coarse spacing.
+                    let mut stock = body.clone();
+                    match voxel::mesh_stock(doc, &mut stock) {
+                        Ok(()) => body.voxel = stock.voxel,
+                        Err(e) => append_warning(warning, format!("{} retained as a mesh: {e}", body.name)),
+                    }
+                }
+                st.bodies.push(body);
             }
             Ok(())
         }
@@ -40520,4 +41002,82 @@ mod blend_failing_edge_diagnostic_tests {
         let split_g0 = loft_on(&split_doc, [sk_s3, sk_s2], [kernel::Continuity::G0, kernel::Continuity::G0]);
         assert!(split_g0.is_empty(), "{split_g0:?}");
     }
+}
+
+// Sample at tile pixel centres. Image rows run downward and V runs upward.
+fn angular_field(formula: &str) -> Result<cad_geom::structures::studio::Scalar> {
+    use crate::expr::{Defaults, Kind, Value, eval_with_defaults};
+    if formula.is_empty() || formula.len() > 256 {
+        return Err(DocError::Invalid("Enter a field expression of up to 256 bytes".into()));
+    }
+    let units = Defaults { ang: 1., ..Defaults::default() };
+    cad_geom::structures::studio::Scalar::evaluate(|point| {
+        let [x, y, z] = point.map(|v| v * std::f64::consts::TAU);
+        let value = eval_with_defaults(
+            formula,
+            &|name| match name {
+                "x" | "X" => Ok(Value::num(x)),
+                "y" | "Y" => Ok(Value::num(y)),
+                "z" | "Z" => Ok(Value::num(z)),
+                _ => Err(DocError::Invalid(format!("Unknown angular variable {name}"))),
+            },
+            units,
+        )?
+        .to_kind(Kind::Unitless)?;
+        if !value.is_finite() || value.abs() > 1e12 {
+            return Err(DocError::Invalid("Field is out of range".into()));
+        }
+        Ok(value)
+    })
+}
+
+fn periodic_field(formula: &str) -> Result<cad_geom::structures::studio::Scalar> {
+    use crate::expr::{Kind, Value, eval_with};
+    if formula.is_empty() || formula.len() > 256 {
+        return Err(DocError::Invalid("Enter a field expression of up to 256 bytes".into()));
+    }
+    cad_geom::structures::studio::Scalar::evaluate(|[x, y, z]| {
+        let h = eval_with(formula, &|name| match name {
+            "x" => Ok(Value::num(x)),
+            "y" => Ok(Value::num(y)),
+            "z" => Ok(Value::num(z)),
+            _ => Err(DocError::Invalid(format!("Unknown field variable {name}. Use x, y and z"))),
+        })?
+        .to_kind(Kind::Unitless)?;
+        if !h.is_finite() || h.abs() > 1e12 {
+            return Err(DocError::Invalid("Field is out of range".into()));
+        }
+        Ok(h)
+    })
+}
+
+fn texture_tile(formula: &str) -> Result<Vec<u8>> {
+    use crate::expr::{Kind, Value, eval_with};
+    if formula.len() > 256 {
+        return Err(DocError::Invalid("Texture equation exceeds 256 bytes".into()));
+    }
+    (0..4096)
+        .map(|i| {
+            let h = eval_with(formula, &|name| match name {
+                "u" => Ok(Value::num((f64::from(i % 64) + 0.5) / 64.)),
+                "v" => Ok(Value::num((f64::from(63 - i / 64) + 0.5) / 64.)),
+                _ => Err(DocError::Invalid(format!("Unknown texture variable {name}. Use u and v"))),
+            })?
+            .to_kind(Kind::Unitless)?;
+            if !h.is_finite() {
+                return Err(DocError::Invalid("Invalid texture height".into()));
+            }
+            Ok((255. * h.clamp(0., 1.)).round() as u8)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn texture_tile_coordinates() {
+    let tile = texture_tile("(u + v) / 2").unwrap();
+    assert_eq!(tile.len(), 4096);
+    assert_eq!(tile[63], 253);
+    assert_eq!(tile[4032], 2);
+    assert!(texture_tile("unknown").is_err());
 }

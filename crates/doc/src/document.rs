@@ -1382,6 +1382,106 @@ impl FoldSide {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FeatureKind {
+    /// A bounded material field applied to one body in its component frame.
+    Structure {
+        #[serde(default)]
+        profile: String,
+        #[serde(default)]
+        caps: String,
+        #[serde(default)]
+        operation: String,
+        #[serde(default)]
+        columns: u16,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        controls: Vec<u16>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        weave_json: String,
+        #[serde(default)]
+        rows: u16,
+        #[serde(default)]
+        tile: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<BodyName>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Domain X")]
+        domain_x: Option<Expr>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Domain Y")]
+        domain_y: Option<Expr>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Domain Z")]
+        domain_z: Option<Expr>,
+        /// Where `anchor` of a new domain is. Absent coordinates are zero.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Position X")]
+        position_x: Option<Expr>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Position Y")]
+        position_y: Option<Expr>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[walk(length = "Position Z")]
+        position_z: Option<Expr>,
+        /// The point of the domain its position is given for. Empty is the lowest corner.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        anchor: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        face: Option<FacePick>,
+        heights: Vec<u8>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        equation: String,
+        section: String,
+        plies: u8,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        placement: String,
+        #[walk(length = "Stand-off")]
+        gap: Expr,
+        #[serde(default = "zero_expr")]
+        #[walk(length = "Sampling")]
+        sampling: Expr,
+        #[serde(default = "zero_expr")]
+        #[walk(length = "Wire wall")]
+        wall: Expr,
+        #[serde(default = "zero_expr")]
+        #[walk(length = "Wire width")]
+        wire_width: Expr,
+        #[serde(default = "zero_expr")]
+        #[walk(length = "Texture offset U")]
+        offset_u: Expr,
+        #[serde(default = "zero_expr")]
+        #[walk(length = "Texture offset V")]
+        offset_v: Expr,
+        #[serde(default)]
+        grading: String,
+        #[serde(default = "zero_expr")]
+        #[walk(unitless = "Level")]
+        level: Expr,
+        #[serde(default = "zero_expr")]
+        #[walk(unitless = "Relative density")]
+        density: Expr,
+        #[serde(default = "zero_expr")]
+        #[walk(unitless = "End density")]
+        density_end: Expr,
+        #[serde(default)]
+        phase: String,
+        family: String,
+        pattern: String,
+        blend: String,
+        axis: String,
+        #[walk(length = "Pitch")]
+        pitch: Expr,
+        #[walk(length = "Thickness")]
+        thickness: Expr,
+        #[walk(length = "Skin")]
+        skin: Expr,
+        #[walk(angle = "Angle")]
+        angle: Expr,
+        #[walk(unitless = "Start")]
+        start: Expr,
+        #[walk(unitless = "End")]
+        end: Expr,
+        #[walk(unitless = "Gradient")]
+        gradient: Expr,
+    },
     /// A feature a newer SolidCraft saved that this build can't read ([`crate::newer_file`]): it
     /// holds its place on the timeline, reports an error when evaluated, and goes back into the
     /// file as it came.
@@ -6025,6 +6125,7 @@ impl FeatureKind {
             FeatureKind::SheetSurfaceConvert { .. } => "ConvertBodyToSheetMetalFeature",
             FeatureKind::SheetRecognize { .. } => "RecognizeSheetMetalFeature",
             FeatureKind::Coil { .. } => "CoilFeature",
+            FeatureKind::Structure { .. } => "StructureFeature",
             FeatureKind::CellGrid { .. } => "CellGridFeature",
             FeatureKind::LivingHinge { .. } => "LivingHingeFeature",
             FeatureKind::TabSlot { .. } => "TabSlotFeature",
@@ -6121,6 +6222,7 @@ impl FeatureKind {
             FeatureKind::ReplaceFace { .. } => "replace_face",
             FeatureKind::Align { .. } => "align",
             FeatureKind::Coil { .. } => "coil",
+            FeatureKind::Structure { .. } => "structure",
             FeatureKind::CellGrid { .. } => "cell_grid",
             FeatureKind::LivingHinge { .. } => "living_hinge",
             FeatureKind::TabSlot { .. } => "tab_slot",
@@ -6257,6 +6359,7 @@ impl FeatureKind {
             "ConvertBodyToSheetMetalFeature" => "sheet_surface_convert",
             "RecognizeSheetMetalFeature" => "sheet_recognize",
             "CoilFeature" => "coil",
+            "StructureFeature" => "structure",
             "CellGridFeature" => "cell_grid",
             "LivingHingeFeature" => "living_hinge",
             "TabSlotFeature" => "tab_slot",
@@ -6385,6 +6488,7 @@ impl FeatureKind {
             FeatureKind::SheetConvert { .. } | FeatureKind::SheetSurfaceConvert { .. } => DefaultFeatureKind::ConvertToSheetMetal,
             FeatureKind::SheetRecognize { .. } => DefaultFeatureKind::RecognizeSheetMetal,
             FeatureKind::Coil { .. } => DefaultFeatureKind::Coil,
+            FeatureKind::Structure { .. } => DefaultFeatureKind::Structure,
             FeatureKind::CellGrid { .. } => DefaultFeatureKind::CellGrid,
             FeatureKind::LivingHinge { .. } => DefaultFeatureKind::LivingHinge,
             FeatureKind::TabSlot { .. } => DefaultFeatureKind::TabSlot,
@@ -6638,6 +6742,7 @@ define_default_feature_kinds!(
     ConvertToSheetMetal => ("ConvertToSheetMetal", "feature_name.ConvertToSheetMetal", Some("cmd.sheet_convert")),
     RecognizeSheetMetal => ("RecognizeSheetMetal", "feature_name.RecognizeSheetMetal", Some("cmd.sheet_recognize")),
     Coil => ("Coil", "feature_name.Coil", Some("ui.coil")),
+    Structure => ("Structure", "feature_name.Structure", None),
     CellGrid => ("CellGrid", "feature_name.CellGrid", Some("cmd.solid_cell_grid")),
     LivingHinge => ("LivingHinge", "feature_name.LivingHinge", Some("cmd.solid_living_hinge")),
     TabSlot => ("TabSlot", "feature_name.TabSlot", Some("cmd.solid_tab_slot")),
@@ -7110,6 +7215,10 @@ pub struct StandardPart {
 /// An involute spur gear inserted as a component: what to rebuild its teeth from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpurGear {
+    /// Kraftburg normal module and pressure angle. Old gears use transverse values.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(alias = "rustgear")]
+    pub kraftburg: bool,
     /// Module (mm).
     pub module: f64,
     /// Number of teeth.
@@ -7379,9 +7488,30 @@ pub fn is_counted_body_name(name: &str) -> bool {
     name.strip_prefix("Body").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<usize>().is_ok())
 }
 
+/// Geometry representation for new modelling operations. Missing in legacy files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModelingMode {
+    Cad,
+    Voxel,
+    /// Exact CAD constructors and independent, sampled structure features.
+    Hybrid,
+}
+
+impl Document {
+    pub fn supports_voxels(&self) -> bool {
+        matches!(self.modeling_mode, Some(ModelingMode::Voxel | ModelingMode::Hybrid))
+    }
+}
+
 /// The document.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Document {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modeling_mode: Option<ModelingMode>,
+    /// Maximum distance between voxel samples in millimetres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voxel_spacing: Option<f64>,
     /// Repairs made while opening this design, reported by `doc.open`; never saved.
     #[serde(skip)]
     pub load_warnings: Vec<String>,
@@ -8104,6 +8234,8 @@ impl Document {
 
     pub fn new(name: &str) -> Self {
         Document {
+            modeling_mode: Some(ModelingMode::Cad),
+            voxel_spacing: None,
             load_warnings: Vec::new(),
             newer_file: None,
             container_generator: None,
@@ -8491,6 +8623,8 @@ impl Document {
             format_pending,
             name,
             units,
+            modeling_mode,
+            voxel_spacing,
             certify_geometry,
             kernel,
             metadata,
@@ -8582,6 +8716,8 @@ impl Document {
             && *container_generator == other.container_generator
             && *format == other.format
             && *format_pending == other.format_pending
+            && *modeling_mode == other.modeling_mode
+            && *voxel_spacing == other.voxel_spacing
             && *certify_geometry == other.certify_geometry
             && *kernel == other.kernel
             && *reserved_body_names == other.reserved_body_names

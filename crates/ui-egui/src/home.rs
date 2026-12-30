@@ -133,6 +133,13 @@ impl HomeState {
         (0..solidcraft_engine::sample::samples().len()).filter(|i| self.thumbs.get(&format!("sample:{i}")).is_some_and(Option::is_some)).count()
     }
 
+    /// Ask only for the geometry mode when the complete start page is hidden.
+    pub fn choose_mode(&mut self) {
+        self.open = true;
+        self.section = Section::Mode;
+        self.wanted = None;
+    }
+
     pub fn show(&mut self, _rev: u64) {
         self.open = true;
         self.section = Section::Start;
@@ -776,6 +783,7 @@ fn ask_present(h: &mut HomeState, ctx: &egui::Context, recent: &[String]) {
 enum Section {
     #[default]
     Start,
+    Mode,
     Recovery,
     Export,
 }
@@ -905,13 +913,13 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         }),
         rail: rail(app),
         title: match app.home.section {
-            Section::Start => app.tr_label("Start").into(),
+            Section::Start | Section::Mode => tr!(app, "home.model_question").into(),
             Section::Recovery => app.tr_label("Recover").into(),
             Section::Export => tr!(app, "home.export").into(),
         },
         hint: app
             .tr_by_id(match app.home.section {
-                Section::Start => "home.start_hint",
+                Section::Start | Section::Mode => "home.start_hint",
                 Section::Recovery => "home.recovery_hint",
                 Section::Export => "home.export_hint",
             })
@@ -919,6 +927,35 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         error: app.status.as_ref().filter(|(_, _, error)| *error).map(|(message, _, _)| message.as_str().into()),
         body: match app.home.section {
             Section::Start => start_page::Body::Start(Box::new(start_body(app))),
+            Section::Mode => start_page::Body::Tiles(start_page::Tiles {
+                grid: "home_modes",
+                tiles: vec![
+                    start_page::Tile {
+                        id: "home:cad".into(),
+                        icon: start_page::Icon::Kit("box"),
+                        title: tr!(app, "home.cad").into(),
+                        hint: tr!(app, "home.cad_hint").into(),
+                        primary: true,
+                        chosen: FileAction::New("cad"),
+                    },
+                    start_page::Tile {
+                        id: "home:voxel".into(),
+                        icon: start_page::Icon::Kit("surface_loft"),
+                        title: tr!(app, "home.voxel").into(),
+                        hint: tr!(app, "home.voxel_hint").into(),
+                        primary: true,
+                        chosen: FileAction::New("voxel"),
+                    },
+                    start_page::Tile {
+                        id: "home:hybrid".into(),
+                        icon: start_page::Icon::Kit("combine"),
+                        title: tr!(app, "home.hybrid").into(),
+                        hint: tr!(app, "home.hybrid_hint").into(),
+                        primary: true,
+                        chosen: FileAction::New("hybrid"),
+                    },
+                ],
+            }),
             Section::Recovery => start_page::Body::Reviews(recovery_body(app)),
             Section::Export => start_page::Body::Tiles(export_tiles(app)),
         },
@@ -948,7 +985,7 @@ fn rail(app: &SolveApp) -> Vec<start_page::RailItem<'_, FileAction>> {
     let export = design || (crate::drawing_workspace::active(app) && app.session.open_drawing.is_some());
     let nav: [(&str, start_page::Label<'_>, String, Option<Section>, bool, FileAction); 12] = [
         ("home:start", app.tr_label("Start").into(), String::new(), Some(Section::Start), true, FileAction::Section(Section::Start)),
-        ("home:new", app.tr_label("New").into(), format!("{primary}N"), None, true, FileAction::New("preferred")),
+        ("home:new", app.tr_label("New").into(), format!("{primary}N"), None, true, FileAction::Section(Section::Mode)),
         ("home:open", tr!(app, "ui.open").into(), format!("{primary}O"), None, true, FileAction::Open),
         ("home:recover", recover, String::new(), Some(Section::Recovery), true, FileAction::Section(Section::Recovery)),
         ("home:save", tr!(app, "ui.save").into(), format!("{primary}S"), None, design, FileAction::Save),
@@ -1015,8 +1052,10 @@ fn start_body(app: &SolveApp) -> start_page::Start<'_, FileAction> {
     });
     let shortcut = if cfg!(target_os = "macos") { "⌘O" } else { "Ctrl+O" };
     let open_hint = tr!("home.open_hint", shortcut = shortcut);
-    let tiles = [
-        // A Unified design: everything in one .sc, as ever, first.
+    let tiles: Vec<_> = [
+        ("home:cad", "box", tr!(app, "home.cad"), start_page::Label::from(tr!(app, "home.cad_hint")), true, FileAction::New("cad")),
+        ("home:voxel", "surface_loft", tr!(app, "home.voxel"), tr!(app, "home.voxel_hint").into(), true, FileAction::New("voxel")),
+        ("home:hybrid", "combine", tr!(app, "home.hybrid"), tr!(app, "home.hybrid_hint").into(), true, FileAction::New("hybrid")),
         ("home:new_mm", "new", tr!(app, "home.new_mm"), start_page::Label::from(tr!(app, "home.new_unified_hint")), true, FileAction::New("mm")),
         ("home:new_inches", "new", tr!(app, "home.new_inches"), tr!(app, "home.new_unified_inches_hint").into(), false, FileAction::New("in")),
         // A Linked design: parts, assemblies and drawings in files of their own that link.
@@ -1217,6 +1256,11 @@ fn recovery_body(app: &SolveApp) -> start_page::Reviews<'_, FileAction> {
 
 fn export_tiles(app: &SolveApp) -> start_page::Tiles<'_, FileAction> {
     let formats = [
+        ("dual-stl", "Dual Contouring (STL)", None, FileAction::Export("dual-stl")),
+        ("nrrd", "NRRD", None, FileAction::Export("nrrd")),
+        ("ply", "PLY", None, FileAction::Export("ply")),
+        ("vtp", "VTK PolyData (VTP)", None, FileAction::Export("vtp")),
+        ("vtu", "TET4 (VTU)", None, FileAction::Export("vtu")),
         ("step", "STEP", Some("home.export_step_hint"), FileAction::Export("step")),
         ("igs", "IGES", None, FileAction::Export("igs")),
         ("mesh", "Mesh", Some("home.export_mesh_hint"), FileAction::Mesh),
@@ -1232,6 +1276,7 @@ fn export_tiles(app: &SolveApp) -> start_page::Tiles<'_, FileAction> {
     ];
     let mut tiles: Vec<_> = formats
         .into_iter()
+        .filter(|(id, ..)| !matches!(*id, "nrrd" | "dual-stl" | "vtu" | "vtp" | "ply") || app.session.doc.supports_voxels())
         // cadmpeg's Rhino writer needs a temporary file, which the browser has not.
         .filter(|(id, ..)| *id != "3dm" || !cfg!(target_arch = "wasm32"))
         .map(|(id, format, hint, chosen)| start_page::Tile {
@@ -1276,8 +1321,17 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, action: FileAction) {
             }
         }
         FileAction::New(units) => {
-            crate::documents::new_design(app);
-            if units != "preferred" && !app.home.open && crate::documents::active_is_blank(app) {
+            let mode = if matches!(units, "voxel" | "hybrid") { units } else { "cad" };
+            let new_tab = !crate::documents::active_is_blank(app);
+            if let Err(e) = app.run("file.new", serde_json::json!({"mode": mode, "new_tab": new_tab})) {
+                app.set_status(e, true);
+                return;
+            }
+            app.home.open = false;
+            if mode == "voxel" && crate::workspace::visible_tabs(app).contains(&"LATTICE") {
+                app.ui.tab = "LATTICE".into();
+            }
+            if matches!(units, "mm" | "in") && !app.home.open && crate::documents::active_is_blank(app) {
                 crate::prefs::apply_new_design_units(app, units);
             }
         }
@@ -2093,6 +2147,62 @@ mod tests {
         h.frames(3);
         h.step(&serde_json::json!({"click": {"handle": id}})).unwrap();
         h.frames(3);
+    }
+
+    #[test]
+    fn hybrid_tile_opens_both_toolsets_and_keeps_cad_exact() {
+        use serde_json::json;
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.show(0);
+        click_file(&mut h, "home:hybrid");
+        assert_eq!(h.app.session.doc.modeling_mode, Some(solidcraft_engine::doc::ModelingMode::Hybrid));
+        let tabs = crate::workspace::visible_tabs(&h.app);
+        assert!(["SURFACE", "WEAVEN", "LATTICE"].iter().all(|tab| tabs.contains(tab)));
+        assert!(crate::scenario::rect_of("axis_view:voxel.spacing").is_some());
+        h.app.run("solid.box", json!({"length":3,"width":3,"height":3,"body_name":"Plate"})).unwrap();
+        h.app.run("voxel.spacing", json!({"spacing":0.25})).unwrap();
+        h.app
+            .run(
+                "structure.tpms",
+                json!({
+                    "domain_x":6,"domain_y":6,"domain_z":6,"pitch":3,"thickness":0.8,"pattern":"Gyroid"
+                }),
+            )
+            .unwrap();
+        let state = h.app.session.model.state();
+        assert!(!state.body("Plate").unwrap().body.is_mesh());
+        assert!(state.bodies.iter().any(|b| b.voxel.is_some()));
+    }
+
+    #[test]
+    fn modeling_tiles_choose_geometry_and_preserve_open_work() {
+        use solidcraft_engine::doc::ModelingMode;
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.show(0);
+        click_file(&mut h, "home:cad");
+        assert_eq!(h.app.session.doc.modeling_mode, Some(ModelingMode::Cad));
+        assert!(!crate::workspace::visible_tabs(&h.app).contains(&"LATTICE"));
+        h.app.run("solid.box", serde_json::json!({"length":3,"width":3,"height":3})).unwrap();
+        h.app.home.show(0);
+        click_file(&mut h, "home:voxel");
+        assert_eq!(h.app.session.doc.modeling_mode, Some(ModelingMode::Voxel));
+        assert_eq!(h.app.ui.tab, "LATTICE");
+        let tabs = crate::workspace::visible_tabs(&h.app);
+        assert!(tabs.contains(&"WEAVEN") && !tabs.contains(&"SURFACE"));
+        assert!(tabs.contains(&"ASSEMBLE") && tabs.contains(&"INSERT"));
+        h.app.run("assemble.begin", serde_json::json!({})).unwrap();
+        assert!(crate::workspace::visible_tabs(&h.app).contains(&crate::workspace::ASSEMBLE_MODE_TAB));
+        h.app.run("assemble.finish", serde_json::json!({})).unwrap();
+        assert!(!h.app.home.open);
+        assert_eq!(h.app.session.doc.voxel_spacing, None);
+        h.app.run("voxel.spacing", serde_json::json!({"spacing":0.25})).unwrap();
+        assert_eq!(h.app.session.doc.voxel_spacing, Some(0.25));
+        h.app.run("voxel.spacing", serde_json::json!({"spacing":null})).unwrap();
+        assert_eq!(h.app.session.doc.voxel_spacing, None);
+        assert_eq!(h.app.docs.count(), 2);
+        crate::documents::switch(&mut h.app, 0);
+        assert!(crate::workspace::visible_tabs(&h.app).contains(&"SURFACE"));
+        assert_eq!(h.app.session.model.state().bodies.len(), 1);
     }
 
     #[test]

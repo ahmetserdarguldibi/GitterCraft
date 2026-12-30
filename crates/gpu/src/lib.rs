@@ -11,6 +11,8 @@
 pub mod env;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod path;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod voxel;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wavefront;

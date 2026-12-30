@@ -1,0 +1,8 @@
+[package]
+name = "gear-analysis"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gear-geometry.workspace = true
+gear-core.workspace = true

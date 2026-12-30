@@ -66,7 +66,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .noundo()
         .contract(&NEW_DESIGN_CONTRACT)
         .output(output_schema_for::<NewDesignResult>)
-        .params("name?; new_tab?: bool (true opens the design in a tab of its own after the active one and shows it, so the design that was open stays open and every later command acts on the new one; default false: the active design is replaced; the desktop window only) → name, document_id (with new_tab)"),
+        .params("name?; mode?: cad (default), voxel or hybrid; voxel_spacing?: mm for voxel or hybrid (default 0.5); new_tab?: bool (true opens the design in a tab of its own after the active one and shows it, so the design that was open stays open and every later command acts on the new one; default false: the active design is replaced; the desktop window only) → name, document_id (with new_tab)"),
     CommandSpec::new("doc.open", "Open", crate::checked!("doc.open", open)).any_part()
         .icon("open")
         .key("Ctrl+O")
@@ -74,7 +74,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&OPEN_CONTRACT)
         .output(output_schema_for::<OpenReply>)
         .params(concat!(
-            "path: .sc design, a .scprt part or .scasm assembly (the same design file under another name; or a .solidcraft design from an earlier release), a .scdwg drawing file (opens the design it draws with the drawing open, as drawing.open_file; the reply's drawing_file names it), .dxf/.svg drawing (opens as a new, unsaved design with an XY sketch, using sketch.insert_dxf/sketch.insert_svg units and defaults), or a .step/.stp/.igs/.fcstd/.3dm/.3mf/.stl/.obj/.glb/.gltf/.kicad_pro/.kicad_pcb file (STEP, IGES, FreeCAD, Rhino, 3MF, STL, OBJ, glTF or KiCad PCB; opens as a new design holding the file as a component named after it, as file.insert_step and file.insert_mesh make), or a .ply/.pcd/.e57/.xyz/.pts/.asc point cloud (opens as a new design holding it, as pointcloud.insert makes; its `units` and `max_points` as there); ",
+            "path: Gitterburg .ald.json (active page import), .sc design, a .scprt part or .scasm assembly (the same design file under another name; or a .solidcraft design from an earlier release), a .scdwg drawing file (opens the design it draws with the drawing open, as drawing.open_file; the reply's drawing_file names it), .dxf/.svg drawing (opens as a new, unsaved design with an XY sketch, using sketch.insert_dxf/sketch.insert_svg units and defaults), or a .step/.stp/.igs/.fcstd/.3dm/.3mf/.stl/.obj/.npz/.glb/.gltf/.kicad_pro/.kicad_pcb file (STEP, IGES, FreeCAD, Rhino, 3MF, STL, OBJ, glTF or KiCad PCB; opens as a new design holding the file as a component named after it, as file.insert_step and file.insert_mesh make), or a .ply/.pcd/.e57/.xyz/.pts/.asc point cloud (opens as a new design holding it, as pointcloud.insert makes; its `units` and `max_points` as there); ",
             "svg_placement?: {at?, scale?, angle?, align?, dpi?, simplify?} for SolidCraft's SVG reader (see sketch.insert_svg); ",
             "new_tab?: bool (true opens the file in a tab of its own after the active one and shows it, even when the active design is empty, so the design that was open stays open; default false: a design that is not empty is kept in its tab and the file gets one, an empty one is replaced; a design already open in a tab is shown instead; a person in the middle of a dialog or tool at the window gets the tab behind the active one, so check document.list; sent by the in-app Assistant while Follow tabs opened by the Assistant is off, the design opens behind the one shown and the reply adds background: true and a note: the turn goes on with it there; the desktop window only); ",
             "tab?: whole number (the desktop app: open it as a design in a new tab at this place among the tabs, 0 the first, past the last at the end, never in place of the design shown; a design already open shows its tab instead; given with `new_tab`, the place wins; elsewhere ignored); ",
@@ -146,7 +146,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&INSERT_MESH_CONTRACT)
         .output(output_schema_for::<MeshInserted>)
         .params(concat!(
-            "path: .3mf, .stl, .obj, .ply (with faces), .glb or .gltf file (its meshes join the design as mesh bodies in a new component named after the file → component, component_name, occurrence; a glTF file's node tree becomes nested components held as one rigid group until component.unlock, a mesh placed again another occurrence, its materials the bodies' appearances, and its metres millimetres); ",
+            "path: Gitterburg .npz (optional atlas_member selects one pair of arrays by suffix), .3mf, .stl, .obj, .ply (with faces), .glb or .gltf file (its meshes join the design as mesh bodies in a new component named after the file → component, component_name, occurrence; a glTF file's node tree becomes nested components held as one rigid group until component.unlock, a mesh placed again another occurrence, its materials the bodies' appearances, and its metres millimetres); ",
             "name?; ",
             "up?: z|y for a glTF file (default y: glTF has Y up, so the import's component is turned a quarter turn about X, Y becoming Z → stand_up: its occurrence; z: the file's axes are kept); ",
             "units?: mm|cm|m|in|ft for an STL or OBJ file, or a PLY file with faces (default mm): the unit its coordinates are in, scaled to millimetres as the file is read (a 3MF or glTF file states its own). The design keeps the millimetre mesh and not the unit, so insert the file again to try another; ",
@@ -250,7 +250,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .noundo()
         .contract(&EXPORT_CONTRACT)
         .output(crate::schema::output_schema_for::<crate::schema::file::FileExportResult>)
-        .params("path; format?: stl|stla|obj|step|3mf|3mf-tagged|glb|usd|3dm|urdf|mjcf|sdf|json, or plugin_id.entry for an installed exporter plugin (plugin.list exporters), which writes the whole design with options?: the slot's declared options (output files: a .zip path keeps the archive, otherwise path is a folder; overwrite?: bool, default false, permits replacing files in that folder; reply files lists written paths; default from extension; an extension SolidCraft doesn't write goes to the exporter plugin that claims it; mjcf: the whole assembly as a MuJoCo model, as file.export_mjcf, named by format (a `.xml` path alone is not MJCF); sdf: a Gazebo model folder (model.config, model.sdf, meshes/, textures/), as file.export_sdf (the path is the folder, a `.sdf` ending dropped; name?, static?, gravity?, model_uris?, quality?); docs/sdf.md; 3mf-tagged: 3MF whose triangles carry their B-rep face, at full precision, for meshing and analysis tools; docs/formats/3mf-face-tags.md; obj: the colours of the bodies go in a material library (`.mtl`) written next to the mesh file; glb: binary glTF in metres with Y up, each body placed and named, its colours, metallic, roughness and opacity as materials (a look that is not opaque is alpha blended), and the Glass a render setup gives a body as glTF transmission; Glass with subsurface scattering, Glass two setups give a body differently, or a body a render setup gives an image texture, is refused; urdf: the whole assembly as a robot, with STL meshes written next to it, or where mesh_prefix points with place_meshes; docs/urdf.md; 3dm: Rhino 8, written by cadmpeg: each body where the design shows it (no components), named and in its colour, as its exact shape when every face is planar and every edge straight, else as its mesh, with warnings for what the file leaves out; fcstd is refused, as cadmpeg cannot write a new FreeCAD file yet); bodies?: [names] (JSON, URDF and MJCF export the complete design); visible_only?: bool (default false: true writes only the bodies the view shows, leaving hidden bodies out, and a design with components exports flat when a body is hidden; refused with bodies, when no body is visible, for exporter plugins, and for JSON, URDF, MJCF and SDF); writer?: solidcraft|cadmpeg (STEP and IGES only, refused for the other formats; default solidcraft: SolidCraft's own writers; cadmpeg: written from the design by cadmpeg, STEP AP242 with the components and colours but no solid names, IGES 5.3 with each body where the design shows it, named and coloured; warnings say what the file leaves out); urdf only: mesh_prefix? (before each mesh file name, e.g. package://robot/meshes/), place_meshes? (default false: the meshes next to the .urdf whatever mesh_prefix says; true: written where mesh_prefix points, its folder made), effort? (default 1000), velocity? (default 10), mimic? (default false; true: motion links as <mimic>), images?: bool (URDF and OpenUSD, default false, true for OpenUSD with purpose: distribution; true: each shown canvas and decal is written as a textured quad, its image next to the URDF or, for OpenUSD, in the .usdz package, a .usda or .usdc file leaving them out with a warning; an OpenUSD export of chosen bodies writes none, with a warning); quality?: standard|fine|finest (STL, OBJ, 3MF, GLB, OpenUSD, Rhino, URDF and SDF: how closely the mesh follows curved faces, a chord tolerance of 2e-4, 5e-5 or 1e-5 of each body's size; default standard); chord?: mm, 0.001 to 1000 (instead of quality, for the same formats: one chord tolerance for every body; coarser gives fewer triangles); objects?: body|component (3MF only: one object per body, the default, or one object for each placed component with two or more bodies, with those bodies as its parts, so a slicer loads them as one object with parts); lay_on_print_faces?: bool (STL and 3MF only, default false: each body with a print face (body.print_face) is written laid on it, as a slicer export lays it → print_faces: the bodies laid, warnings: each body that has a print face but was written as it lies); solids?: body|face (ASCII STL, format stla only, default body: face writes one `solid <name>` block per B-rep face, named by the face's persistent name, for CFD meshers; docs/formats/stl-face-solids.md); physics?: bool (OpenUSD only, default false: true also writes the joints, gears and racks as PhysX couplings of their joints, the grounded placements, each placement as a rigid body and each component's mass as OpenUSD physics, for a simulator, for the whole design with its components only, else none with a warning; a jointed placement moved without capturing the move is written where its joints place it, with a warning); render_setup?: name (OpenUSD only, default none: the saved render setup whose image textures (base colour, roughness, metallic, and a normal map the file can show as the renderer does) a .usdz package holds on each body's mesh; a .usda or .usdc file is written without them, with a warning; and the optics it gives bodies, written as glass in every encoding: the index of refraction, and full transmission on the MaterialX OpenPBR shader); purpose?: interchange|distribution (OpenUSD only, default interchange: each body's exact shape beside its mesh, for another CAD program; distribution: meshes only, with the pictures shown on the model, for a viewer or a game engine); exact_brep?: bool (OpenUSD only, default true for interchange, false for distribution: each body's exact shape beside its mesh); a given images or exact_brep overrides the purpose's default; urdf, mjcf and sdf: expand_linked?: bool (default false: each linked component stays one welded block; true: the links, joints, motion links, joint dynamics and mass overrides of the designs linked components name are read through the folders you may use and put in the robot, every element named behind its placement path, a design that cannot be read, links back to one being expanded or is nested more than 8 levels deep staying welded with its reason in report; SDF: implies kinematics), pose?: current|reference (default current: the file's joints as the design has them now; reference: every joint at its zero moved into its limits; a URDF always has its joints at their zero, so it is the same file), stamp?: bool (STEP with SolidCraft's own writer only, default false: true adds the design's provenance stamp to the header's FILE_DESCRIPTION, for file.verify_export; the reply then holds stamp: {design, design_hash, provenance_head?, signer?, signer_fingerprint?, version}); model_threads?: none|all|[thread or tapped hole feature names] (default none: the cosmetic threads named, or all of them, are written modelled into the file only, from a scratch copy of the design, which keeps them cosmetic; a thread that cannot be modelled stays cosmetic in the file with a warning; refused for json → modelled_threads: how many thread features were modelled in the copy, those on bodies `bodies` leaves out included: a thread does not always record its body); kinematics?: bool (sdf only, default false: true writes every link and joint of the assembly, limits and dynamics, in model.sdf instead of one link, each copy of a sub-assembly with joints of its own, each mesh once, the decals on their links, as File > Export SDF Model does; static then defaults to false; not with bodies) → report: {expanded, skipped, welded}: the joints that came out of expanded linked designs, the joints left out with their reasons, and the components held as one welded block"),
+        .params("path; format?: nrrd|dual-stl|ply|vtp|vtu (one grid only, vtu writes TET4 in mm) or stl|stla|obj|step|3mf|3mf-tagged|glb|usd|3dm|urdf|mjcf|sdf|json, or plugin_id.entry for an installed exporter plugin (plugin.list exporters), which writes the whole design with options?: the slot's declared options (output files: a .zip path keeps the archive, otherwise path is a folder; overwrite?: bool, default false, permits replacing files in that folder; reply files lists written paths; default from extension; an extension SolidCraft doesn't write goes to the exporter plugin that claims it; mjcf: the whole assembly as a MuJoCo model, as file.export_mjcf, named by format (a `.xml` path alone is not MJCF); sdf: a Gazebo model folder (model.config, model.sdf, meshes/, textures/), as file.export_sdf (the path is the folder, a `.sdf` ending dropped; name?, static?, gravity?, model_uris?, quality?); docs/sdf.md; 3mf-tagged: 3MF whose triangles carry their B-rep face, at full precision, for meshing and analysis tools; docs/formats/3mf-face-tags.md; obj: the colours of the bodies go in a material library (`.mtl`) written next to the mesh file; glb: binary glTF in metres with Y up, each body placed and named, its colours, metallic, roughness and opacity as materials (a look that is not opaque is alpha blended), and the Glass a render setup gives a body as glTF transmission; Glass with subsurface scattering, Glass two setups give a body differently, or a body a render setup gives an image texture, is refused; urdf: the whole assembly as a robot, with STL meshes written next to it, or where mesh_prefix points with place_meshes; docs/urdf.md; 3dm: Rhino 8, written by cadmpeg: each body where the design shows it (no components), named and in its colour, as its exact shape when every face is planar and every edge straight, else as its mesh, with warnings for what the file leaves out; fcstd is refused, as cadmpeg cannot write a new FreeCAD file yet); bodies?: [names] (JSON, URDF and MJCF export the complete design); visible_only?: bool (default false: true writes only the bodies the view shows, leaving hidden bodies out, and a design with components exports flat when a body is hidden; refused with bodies, when no body is visible, for exporter plugins, and for JSON, URDF, MJCF and SDF); writer?: solidcraft|cadmpeg (STEP and IGES only, refused for the other formats; default solidcraft: SolidCraft's own writers; cadmpeg: written from the design by cadmpeg, STEP AP242 with the components and colours but no solid names, IGES 5.3 with each body where the design shows it, named and coloured; warnings say what the file leaves out); urdf only: mesh_prefix? (before each mesh file name, e.g. package://robot/meshes/), place_meshes? (default false: the meshes next to the .urdf whatever mesh_prefix says; true: written where mesh_prefix points, its folder made), effort? (default 1000), velocity? (default 10), mimic? (default false; true: motion links as <mimic>), images?: bool (URDF and OpenUSD, default false, true for OpenUSD with purpose: distribution; true: each shown canvas and decal is written as a textured quad, its image next to the URDF or, for OpenUSD, in the .usdz package, a .usda or .usdc file leaving them out with a warning; an OpenUSD export of chosen bodies writes none, with a warning); quality?: standard|fine|finest (STL, OBJ, 3MF, GLB, OpenUSD, Rhino, URDF and SDF: how closely the mesh follows curved faces, a chord tolerance of 2e-4, 5e-5 or 1e-5 of each body's size; default standard); chord?: mm, 0.001 to 1000 (instead of quality, for the same formats: one chord tolerance for every body; coarser gives fewer triangles); objects?: body|component (3MF only: one object per body, the default, or one object for each placed component with two or more bodies, with those bodies as its parts, so a slicer loads them as one object with parts); lay_on_print_faces?: bool (STL and 3MF only, default false: each body with a print face (body.print_face) is written laid on it, as a slicer export lays it → print_faces: the bodies laid, warnings: each body that has a print face but was written as it lies); solids?: body|face (ASCII STL, format stla only, default body: face writes one `solid <name>` block per B-rep face, named by the face's persistent name, for CFD meshers; docs/formats/stl-face-solids.md); physics?: bool (OpenUSD only, default false: true also writes the joints, gears and racks as PhysX couplings of their joints, the grounded placements, each placement as a rigid body and each component's mass as OpenUSD physics, for a simulator, for the whole design with its components only, else none with a warning; a jointed placement moved without capturing the move is written where its joints place it, with a warning); render_setup?: name (OpenUSD only, default none: the saved render setup whose image textures (base colour, roughness, metallic, and a normal map the file can show as the renderer does) a .usdz package holds on each body's mesh; a .usda or .usdc file is written without them, with a warning; and the optics it gives bodies, written as glass in every encoding: the index of refraction, and full transmission on the MaterialX OpenPBR shader); purpose?: interchange|distribution (OpenUSD only, default interchange: each body's exact shape beside its mesh, for another CAD program; distribution: meshes only, with the pictures shown on the model, for a viewer or a game engine); exact_brep?: bool (OpenUSD only, default true for interchange, false for distribution: each body's exact shape beside its mesh); a given images or exact_brep overrides the purpose's default; urdf, mjcf and sdf: expand_linked?: bool (default false: each linked component stays one welded block; true: the links, joints, motion links, joint dynamics and mass overrides of the designs linked components name are read through the folders you may use and put in the robot, every element named behind its placement path, a design that cannot be read, links back to one being expanded or is nested more than 8 levels deep staying welded with its reason in report; SDF: implies kinematics), pose?: current|reference (default current: the file's joints as the design has them now; reference: every joint at its zero moved into its limits; a URDF always has its joints at their zero, so it is the same file), stamp?: bool (STEP with SolidCraft's own writer only, default false: true adds the design's provenance stamp to the header's FILE_DESCRIPTION, for file.verify_export; the reply then holds stamp: {design, design_hash, provenance_head?, signer?, signer_fingerprint?, version}); model_threads?: none|all|[thread or tapped hole feature names] (default none: the cosmetic threads named, or all of them, are written modelled into the file only, from a scratch copy of the design, which keeps them cosmetic; a thread that cannot be modelled stays cosmetic in the file with a warning; refused for json → modelled_threads: how many thread features were modelled in the copy, those on bodies `bodies` leaves out included: a thread does not always record its body); kinematics?: bool (sdf only, default false: true writes every link and joint of the assembly, limits and dynamics, in model.sdf instead of one link, each copy of a sub-assembly with joints of its own, each mesh once, the decals on their links, as File > Export SDF Model does; static then defaults to false; not with bodies) → report: {expanded, skipped, welded}: the joints that came out of expanded linked designs, the joints left out with their reasons, and the components held as one welded block"),
     // One command per format, so each File › Export item can have a key of its own; started
     // from a key or command search, the app opens the save picker (the mesh dialog for STL and
     // 3MF). Each takes `file.export`'s parameters for its format, without `format`.
@@ -259,7 +259,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .noundo()
         .contract(&EXPORT_STEP_CONTRACT)
         .output(crate::schema::output_schema_for::<crate::schema::file::ExportResult>)
-        .params("path; bodies?: [names] (default: every body; a design with components then exports as a STEP assembly); visible_only?: bool (default false: true writes only the bodies the view shows, leaving hidden bodies out, and a design with components exports flat when a body is hidden, unless structure is products; refused with bodies, and when no body is visible); structure?: products (one product per placed body under one assembly, without face names, PMI or instance_suffix: false); face_names?: {body: {persistent_face_name: export_name}}; persistent_face_names?: bool (default false; true: every face not in face_names is named by its persistent name, the one model.faces lists); named_selections?: bool (default false; true: use saved face-only selections as names and write a flat STEP file, refusing missing faces or conflicting names); for other named-face exports, a design with components and several bodies lists the placed bodies for flat export; stamp?: bool (default false: the header as before; true: the design's provenance stamp as extra FILE_DESCRIPTION strings, solidcraft:design-hash=<hex> and the like, for file.verify_export, and stamp in the reply); instance_suffix?: bool (default true: keep :1, :2 occurrence index suffixes in STEP assembly exports; false: omit the :n suffix to preserve clean base names) → {path, bytes, format, warnings?, skipped?}: STEP, whatever the path's extension"),
+        .params("path; mesh_mode?: tessellated|faceted|smooth (mesh bodies only, smooth takes tolerance, default 0.01 mm); bodies?: [names] (default: every body; a design with components then exports as a STEP assembly); visible_only?: bool (default false: true writes only the bodies the view shows, leaving hidden bodies out, and a design with components exports flat when a body is hidden, unless structure is products; refused with bodies, and when no body is visible); structure?: products (one product per placed body under one assembly, without face names, PMI or instance_suffix: false); face_names?: {body: {persistent_face_name: export_name}}; persistent_face_names?: bool (default false; true: every face not in face_names is named by its persistent name, the one model.faces lists); named_selections?: bool (default false; true: use saved face-only selections as names and write a flat STEP file, refusing missing faces or conflicting names); for other named-face exports, a design with components and several bodies lists the placed bodies for flat export; stamp?: bool (default false: the header as before; true: the design's provenance stamp as extra FILE_DESCRIPTION strings, solidcraft:design-hash=<hex> and the like, for file.verify_export, and stamp in the reply); instance_suffix?: bool (default true: keep :1, :2 occurrence index suffixes in STEP assembly exports; false: omit the :n suffix to preserve clean base names) → {path, bytes, format, warnings?, skipped?}: STEP, whatever the path's extension"),
     CommandSpec::new("file.stl_to_step", "Convert STL to STEP", crate::checked!("file.stl_to_step", stl_to_step))
         .any_part()
         .icon("export")
@@ -511,7 +511,22 @@ fn new_doc(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("file.new", NEW_TAB_NEEDS_TABS));
     }
     let name = str_(p, "name").unwrap_or("Untitled");
-    s.replace_design(Session::new(Document::new(name)));
+    let mut doc = Document::new(name);
+    match p.get("mode").filter(|v| !v.is_null()).map(Value::as_str) {
+        None | Some(Some("cad")) => {}
+        Some(Some("voxel")) => doc.modeling_mode = Some(solidcraft_doc::ModelingMode::Voxel),
+        Some(Some("hybrid")) => doc.modeling_mode = Some(solidcraft_doc::ModelingMode::Hybrid),
+        _ => return Err(bad("file.new", "Choose cad, voxel or hybrid")),
+    }
+    if let Some(spacing) = p.get("voxel_spacing").filter(|v| !v.is_null()) {
+        doc.voxel_spacing = Some(
+            spacing
+                .as_f64()
+                .filter(|v| (1e-6..=1e6).contains(v) && doc.supports_voxels())
+                .ok_or_else(|| bad("file.new", "Grid spacing requires voxel or hybrid mode and a positive length in mm"))?,
+        );
+    }
+    s.replace_design(Session::new(doc));
     // A name given here is the user's own, so Save As keeps it (#4907); "Untitled" is none.
     s.user_named = !name.trim().is_empty() && name.trim() != DEFAULT_NAME;
     let reply = NewDesignResult { name: name.to_string(), document_id: None, param_warnings: Vec::new() };
@@ -642,7 +657,7 @@ pub(super) struct StepOptions {
     pmi: bool,
 }
 
-fn step_options(p: &Value, cmd: &str) -> Result<StepOptions> {
+pub(super) fn step_options(p: &Value, cmd: &str) -> Result<StepOptions> {
     let y_up = match p.get("up") {
         None | Some(Value::Null) => false,
         Some(v) => up_form(v).ok_or_else(|| bad(cmd, UP_MESSAGE))?,
@@ -833,7 +848,7 @@ pub(super) fn add_step(s: &mut Session, path: &str, name: Option<&str>, options:
 
 /// Add a STEP, IGES or native CAD file's `bytes`. A FreeCAD file's sketches and features come in
 /// when they can all be rebuilt and build what the file holds; else its solids, saying why.
-fn add_step_bytes(
+pub(super) fn add_step_bytes(
     s: &mut Session,
     path: &str,
     name: Option<&str>,
@@ -1274,6 +1289,7 @@ fn created_bodies(s: &Session, feature: u64) -> Vec<String> {
 /// Add a MeshImport feature for a 3MF, STL, OBJ or glTF file, in a new component named after the
 /// file. A glTF file's nodes become components in it, and its materials the bodies' looks; it is
 /// in metres with Y up, so unless `y_up` is false its component is turned to Z up (#1505).
+#[allow(clippy::too_many_arguments)]
 fn add_mesh(
     s: &mut Session,
     path: &str,
@@ -1282,6 +1298,7 @@ fn add_mesh(
     unit: Option<(&'static str, f64)>,
     origin: bool,
     crease_angle: Option<f64>,
+    atlas_member: Option<&str>,
 ) -> Result<Value> {
     let err = |e: solidcraft_io::IoError| EngineError::Other(format!("{path}: {e}"));
     let gltf = solidcraft_io::is_gltf_path(path);
@@ -1308,7 +1325,8 @@ fn add_mesh(
         }
         (g.feature, Some(g.plan), g.looks, None)
     } else {
-        let (feature, prepared) = solidcraft_io::mesh_import_feature_in_prepared(&bytes, path, unit.map_or(1.0, |(_, mm)| mm)).map_err(err)?;
+        let (feature, prepared) =
+            solidcraft_io::mesh_import_member_in_prepared(&bytes, path, unit.map_or(1.0, |(_, mm)| mm), atlas_member).map_err(err)?;
         (feature, None, Vec::new(), prepared)
     };
     drop(bytes);
@@ -1478,6 +1496,9 @@ fn mesh_units(p: &Value, path: &str, cmd: &str) -> Result<Option<(&'static str, 
             .ok_or_else(|| bad(cmd, format!("`units` must be one of {} (not `{u}`)", names())))?,
         Some(_) => return Err(bad(cmd, format!("`units` must be one of {}", names()))),
     };
+    if path.to_ascii_lowercase().ends_with(".npz") {
+        return Err(bad(cmd, "Gitterburg NPZ files use millimetres"));
+    }
     if solidcraft_io::is_gltf_path(path) || solidcraft_io::is_usd_path(path) || path.to_ascii_lowercase().ends_with(".3mf") {
         return Err(bad(cmd, "`units` applies to STL, OBJ and PLY files only: a 3MF, glTF or OpenUSD file states its own"));
     }
@@ -1490,9 +1511,14 @@ fn insert_mesh(s: &mut Session, p: &Value) -> Result<Value> {
     if !solidcraft_io::is_mesh_path(path) && !solidcraft_io::is_ply_path(path) {
         return Err(bad(
             cmd,
-            "only 3MF, STL, OBJ, PLY, glTF and OpenUSD files (.3mf, .stl, .obj, .ply, .glb, .gltf, .usd, .usda, .usdc, .usdz) can be inserted as meshes",
+            "only Gitterburg NPZ, 3MF, STL, OBJ, PLY, glTF and OpenUSD files (.npz, .3mf, .stl, .obj, .ply, .glb, .gltf, .usd, .usda, .usdc, .usdz) can be inserted as meshes",
         ));
     }
+    let member = match p.get("atlas_member") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id)) if path.to_ascii_lowercase().ends_with(".npz") => Some(id.as_str()),
+        _ => return Err(bad(cmd, "atlas_member requires an NPZ path and a member name")),
+    };
     let up = mesh_up(p, path, cmd)?;
     let unit = mesh_units(p, path, cmd)?;
     let crease_angle = mesh_crease_angle(p.get("crease_angle_degrees")).map_err(|message| bad(cmd, message))?;
@@ -1522,7 +1548,7 @@ fn insert_mesh(s: &mut Session, p: &Value) -> Result<Value> {
         };
         return serde_json::to_value(reply).map_err(|e| bad(cmd, e.to_string()));
     }
-    add_mesh(s, path, str_(p, "name"), up, unit, mesh_origin(p, cmd)?, crease_angle)
+    add_mesh(s, path, str_(p, "name"), up, unit, mesh_origin(p, cmd)?, crease_angle, member)
 }
 
 fn stl_to_step(_s: &mut Session, p: &Value) -> Result<Value> {
@@ -1544,7 +1570,7 @@ fn stl_to_step(_s: &mut Session, p: &Value) -> Result<Value> {
     };
     let unit = mesh_units(p, input, cmd)?;
     let mut converted = Session::default();
-    let imported = add_mesh(&mut converted, input, None, None, unit, false, None)?;
+    let imported = add_mesh(&mut converted, input, None, None, unit, false, None, None)?;
     let body_values = imported.get("created_bodies").and_then(Value::as_array).ok_or_else(|| bad(cmd, "mesh import returned no body list"))?;
     let bodies = body_values
         .iter()
@@ -2434,6 +2460,88 @@ fn read_kicad_env_name(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, del
     Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "unterminated environment variable in model path"))
 }
 
+fn add_grid_branch(fresh: &mut Session, body: &str, mut recipe: solidcraft_io::ald::Recipe) -> Result<()> {
+    use solidcraft_io::ald::Carrier;
+    let [length, width, height] = recipe.size;
+    match recipe.carrier {
+        Carrier::Box => fresh.execute("solid.box", &json!({"body_name":body,"length":length,"width":width,"height":height}))?,
+        Carrier::Cylinder => fresh.execute("solid.cylinder", &json!({"body_name":body,"diameter":length,"height":height}))?,
+        Carrier::Sphere => fresh.execute("solid.sphere", &json!({"body_name":body,"diameter":length}))?,
+    };
+    let open = recipe.modifiers.last().is_some_and(|m| m["pattern"] == "Zero surface");
+    recipe.params["body"] = json!(body);
+    fresh.execute(recipe.command, &recipe.params)?;
+    for mut params in recipe.modifiers {
+        params["body"] = json!(body);
+        if params.get("pitch").is_none() {
+            params["pitch"] = json!(6);
+        }
+        if params.get("thickness").is_none() {
+            params["thickness"] = json!(1);
+        }
+        fresh.execute("structure.tune", &params)?;
+    }
+    if fresh.model.results.iter().any(|r| r.error.is_some()) || !fresh.model.state().body(body).is_some_and(|b| open || b.voxel.is_some()) {
+        return Err(bad("doc.open", "The imported Gitterburg features did not produce the requested grid or open sheet"));
+    }
+    Ok(())
+}
+
+// Convert on a fresh session. Failures, including evaluation failures in
+// downstream modifiers, must not partially replace the current design.
+fn open_gitterburg(s: &mut Session, path: &str) -> Result<Value> {
+    let bytes = solidcraft_io::vfs::read(path, 4 << 20).map_err(|e| bad("doc.open", e.to_string()))?;
+    let (mut recipe, siblings) = solidcraft_io::ald::project(&bytes).map_err(|e| bad("doc.open", e.to_string()))?;
+    let name = std::path::Path::new(path)
+        .file_stem()
+        .and_then(std::ffi::OsStr::to_str)
+        .and_then(|s| s.get(..s.len().saturating_sub(4)))
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Gitterburg");
+    let mut doc = Document::new(name);
+    doc.modeling_mode = Some(solidcraft_doc::ModelingMode::Voxel);
+    let mut fresh = Session::new(doc);
+    fresh.set_validation(s.validation());
+    fresh.execute("component.create", &json!({"name":name,"activate":true}))?;
+    let mut warnings = std::mem::take(&mut recipe.warnings);
+    add_grid_branch(&mut fresh, "Core", recipe)?;
+    for (label, mut other) in siblings {
+        if solidcraft_doc::progress::cancelled() {
+            return Err(bad("doc.open", "Gitterburg import cancelled"));
+        }
+        let mut trial = fresh.scratch();
+        let notes = std::mem::take(&mut other.warnings);
+        match add_grid_branch(&mut trial, &label, other)
+            .and_then(|()| trial.execute("browser.visibility", &json!({"items":[label],"visible":false})).map(|_| ()))
+        {
+            Ok(()) => {
+                warnings.push(format!("{label} is hidden. Show one variant at a time before export."));
+                warnings.extend(notes.into_iter().map(|note| format!("{label} ({note})")));
+                fresh = trial;
+            }
+            Err(error) => warnings.push(format!("Skipped {label} ({error})")),
+        }
+    }
+    fresh.undo.clear();
+    fresh.opened_from_import();
+    s.replace_design(fresh);
+    reply(OpenResult::Design(OpenedDesign {
+        path: path.to_string(),
+        features: s.doc.features.len(),
+        errors: 0,
+        name: s.doc.name.clone(),
+        read_only: None,
+        open_elsewhere: None,
+        newer_file: None,
+        warnings: Some(warnings),
+        link_warning: None,
+        print_faces_left_out: Vec::new(),
+        signature: None,
+        drawing_file: None,
+        param_warnings: Vec::new(),
+    }))
+}
+
 fn open(s: &mut Session, p: &Value) -> Result<Value> {
     // The window opens the tab and takes the option off before this runs (see `new_doc`).
     if p.get("new_tab").and_then(Value::as_bool) == Some(true) {
@@ -2475,6 +2583,9 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("doc.open", "`origin` applies to 3MF, STL, OBJ and glTF files only"));
     }
     let geometry = usd_geometry(p, path, "doc.open")?;
+    if format.is_none() && path.to_ascii_lowercase().ends_with(".ald.json") {
+        return open_gitterburg(s, path);
+    }
     if solidcraft_io::is_drawing_path(path) {
         return open_drawing_file(s, p, path);
     }
@@ -2570,14 +2681,18 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
         } else if solidcraft_io::is_step_path(path) {
             open_step(path, p, import_cache().as_ref(), s.validation())?
         } else {
-            let mut fresh = Session::new(Document::new(&stem));
+            let mut doc = Document::new(&stem);
+            if path.to_ascii_lowercase().ends_with(".npz") {
+                doc.modeling_mode = Some(solidcraft_doc::ModelingMode::Voxel);
+            }
+            let mut fresh = Session::new(doc);
             fresh.set_validation(s.validation());
             // `units` is checked on either route: an OpenUSD file states its own.
             let units = mesh_units(p, path, "doc.open")?;
             let r = if geometry == solidcraft_io::UsdGeometry::Exact {
                 add_usd_exact(&mut fresh, path, None, mesh_up(p, path, "doc.open")?, mesh_origin(p, "doc.open")?)?
             } else {
-                add_mesh(&mut fresh, path, None, mesh_up(p, path, "doc.open")?, units, mesh_origin(p, "doc.open")?, None)?
+                add_mesh(&mut fresh, path, None, mesh_up(p, path, "doc.open")?, units, mesh_origin(p, "doc.open")?, None, None)?
             };
             (fresh, r)
         };
@@ -3290,7 +3405,9 @@ fn rename_design(s: &mut Session, from: &str, to: &str) {
 /// The kind of file `doc.open` reads `path` as when that is not a design, by its extension. A
 /// design saved under such a name would not open again as the design (#9745).
 fn other_file_kind(path: &str) -> Option<&'static str> {
-    if solidcraft_io::is_step_path(path) {
+    if path.to_ascii_lowercase().ends_with(".ald.json") {
+        Some("a Gitterburg project")
+    } else if solidcraft_io::is_step_path(path) {
         Some("a STEP or other CAD exchange file")
     } else if solidcraft_io::is_mesh_path(path) {
         Some("a mesh")
@@ -5064,11 +5181,15 @@ fn make_export_folder(path: &str) -> Result<()> {
 
 /// A cancelled mesh worker may have produced only some bodies. Check before replacing the file.
 fn write_export_file(path: &str, bytes: &[u8]) -> Result<()> {
+    write_export_with(path, |target| solidcraft_io::write_atomic(target, bytes, false))
+}
+
+fn write_export_with<T>(path: &str, emit: impl FnOnce(&std::path::Path) -> std::io::Result<T>) -> Result<T> {
     let _span = solidcraft_profile::span("export", "write_file");
     refuse_cancelled_export()?;
     make_export_folder(path)?;
     solidcraft_io::vfs::check(path).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
-    solidcraft_io::write_atomic(std::path::Path::new(path), bytes, false).map_err(|e| {
+    emit(std::path::Path::new(path)).map_err(|e| {
         if e.kind() == std::io::ErrorKind::Interrupted && solidcraft_kernel::watch::cancelled() {
             EngineError::Cancelled("export".into())
         } else if solidcraft_io::safe_write::is_write_denied(&e) {
@@ -5442,6 +5563,118 @@ fn visible_only(p: &Value, cmd: &str) -> Result<bool> {
 pub(super) fn export(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "file.export";
     let path = path_arg(p, cmd)?;
+    let format = str_(p, "format").unwrap_or(path);
+    #[cfg(not(target_arch = "wasm32"))]
+    if format.eq_ignore_ascii_case("voxel-ply") {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Recipe {
+            pattern: String,
+            plies: Option<u8>,
+            size: [f64; 3],
+            #[serde(default)]
+            origin: [f64; 3],
+            pitch: f64,
+            thickness: f64,
+            spacing: f64,
+        }
+        if !path.to_ascii_lowercase().ends_with(".ply")
+            || p.as_object().is_none_or(|o| o.keys().any(|k| !matches!(k.as_str(), "path" | "format" | "options")))
+        {
+            return Err(bad(cmd, "voxel-ply takes a .ply path and generation options only"));
+        }
+        let recipe: Recipe = serde_json::from_value(p.get("options").cloned().unwrap_or_default()).map_err(|e| bad(cmd, e.to_string()))?;
+        let family = match recipe.pattern.as_str() {
+            "Gyroid" => "tpms",
+            "BCC" => "truss",
+            "Plain" => "weaven",
+            _ => return Err(bad(cmd, "Choose Gyroid, BCC or Plain")),
+        };
+        if family != "weaven" && recipe.plies.is_some() {
+            return Err(bad(cmd, "Only Plain weave takes a ply count"));
+        }
+        let layer = cad_geom::structures::Layer {
+            family: family.into(),
+            pattern: recipe.pattern,
+            pitch: recipe.pitch,
+            thickness: recipe.thickness,
+            design: Default::default(),
+            face: None,
+            heights: Vec::new(),
+            section: "Round".into(),
+            placement: String::new(),
+            plies: recipe.plies.unwrap_or(1),
+            gap: 0.,
+            sampling: 0.,
+            wall: 0.,
+            wire_width: 0.,
+            offset_u: 0.,
+            offset_v: 0.,
+            grading: String::new(),
+            level: 0.,
+            phase: String::new(),
+            axis: "Z".into(),
+            blend: String::new(),
+            angle: 0.,
+            skin: 0.,
+            start: 0.,
+            end: 100.,
+            gradient: 0.,
+        };
+        let bytes = write_export_with(path, |target| {
+            solidcraft_io::grid_surface::disk::write(
+                target,
+                recipe.origin.into(),
+                recipe.size.into(),
+                &layer,
+                recipe.spacing,
+                solidcraft_kernel::available_memory_bytes(),
+            )
+        })?;
+        let report = ExportResult { path: path.into(), bytes, format: "PLY".into(), ..ExportResult::default() };
+        return serde_json::to_value(report).map_err(|e| bad(cmd, e.to_string()));
+    }
+    let dual = format.eq_ignore_ascii_case("dual-stl");
+    let vtu = format.rsplit('.').next().is_some_and(|ext| ext.eq_ignore_ascii_case("vtu"));
+    let surface = match (s.doc.supports_voxels(), format.rsplit('.').next()) {
+        (true, Some(ext)) if ext.eq_ignore_ascii_case("vtp") => Some("VTP"),
+        (true, Some(ext)) if ext.eq_ignore_ascii_case("ply") => Some("PLY"),
+        _ => None,
+    };
+    if dual || surface.is_some() || vtu || format.rsplit('.').next().is_some_and(|ext| ext.eq_ignore_ascii_case("nrrd")) {
+        if p.as_object().is_some_and(|o| o.keys().any(|k| !matches!(k.as_str(), "path" | "format" | "bodies" | "visible_only"))) {
+            return Err(bad(cmd, "Grid export accepts path, format and a single body selection"));
+        }
+        let names = export_bodies(s, cmd, p)?;
+        let state = s.model.state();
+        let mut bodies = state.bodies.iter().filter(|b| names.is_empty() || names.contains(&b.name));
+        let (body, grid) = bodies
+            .next()
+            .and_then(|b| b.voxel.as_ref().map(|grid| (b, grid)))
+            .filter(|_| bodies.next().is_none())
+            .ok_or_else(|| bad(cmd, "Select exactly one Voxel/Grid body"))?;
+        let (bytes, format) = if let Some(label) = surface {
+            let (points, faces) = body.body.triangle_mesh().ok_or_else(|| bad(cmd, "Missing grid surface"))?;
+            let bytes = solidcraft_io::grid_surface::encode(points, faces, label == "VTP", solidcraft_kernel::available_memory_bytes())
+                .map_err(|e| bad(cmd, e))?;
+            (bytes, label)
+        } else if dual {
+            let mesh = grid.dual_mesh(solidcraft_kernel::available_memory_bytes()).map_err(|e| bad(cmd, e))?;
+            let bytes = write_export_with(path, |target| solidcraft_io::write_dual_stl(target, &mesh))?;
+            let report = ExportResult { path: path.into(), bytes, format: "STL".into(), ..ExportResult::default() };
+            return serde_json::to_value(report).map_err(|e| bad(cmd, e.to_string()));
+        } else if vtu {
+            let mesh = cad_geom::structures::fem::mesh(grid).map_err(|e| bad(cmd, e))?;
+            (solidcraft_io::vtu::tet4(&mesh).map_err(|e| bad(cmd, e))?, "VTU")
+        } else {
+            let bytes = write_export_with(path, |target| solidcraft_io::write_grid_nrrd(target, grid))?;
+            let report = ExportResult { path: path.into(), bytes, format: "NRRD".into(), ..ExportResult::default() };
+            return serde_json::to_value(report).map_err(|e| bad(cmd, e.to_string()));
+        };
+        write_export_file(path, &bytes)?;
+        let report = ExportResult { path: path.into(), bytes: bytes.len(), format: format.into(), ..ExportResult::default() };
+        return serde_json::to_value(report).map_err(|e| bad(cmd, e.to_string()));
+    }
     // Threads modelled for the file only (#24613): the export runs on a scratch copy whose chosen
     // cosmetic threads are modelled, so the design keeps them cosmetic. Without the key nothing
     // here runs.
@@ -5656,13 +5889,58 @@ fn export_step(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(v)) if v == "products" => true,
         Some(v) => return Err(bad(cmd, format!("`structure` must be products, not {v}"))),
     };
+    let instance_suffix = step_instance_suffix(p, cmd, Format::Step)?;
+    if let Some(mode) = p.get("mesh_mode").filter(|v| !v.is_null()) {
+        if products || pmi || persistent || selections || !names.is_empty() || stamp || !instance_suffix {
+            return Err(bad(cmd, "Mesh STEP cannot include CAD face names, products, instance options, stamps or PMI"));
+        }
+        let world = s.world_state()?;
+        let mut meshes = Vec::new();
+        let mut selected = Vec::new();
+        let mut skipped = Vec::new();
+        for b in world.bodies.iter().filter(|b| bodies.is_empty() || bodies.contains(&b.name)) {
+            if let Some((points, triangles)) = b.body.triangle_mesh() {
+                meshes.push((b.name.as_str(), points, triangles));
+                selected.push(b.name.clone());
+            } else {
+                skipped.push(b.name.clone());
+            }
+        }
+        if meshes.is_empty() {
+            return Err(bad(cmd, "Select at least one mesh body for mesh STEP"));
+        }
+        let tolerance = super::mesh::length(s, p, "tolerance", cmd)?;
+        if tolerance.is_some() && mode != "smooth" {
+            return Err(bad(cmd, "Only smooth STEP uses tolerance"));
+        }
+        let mut reply = match mode.as_str() {
+            Some("tessellated") => export_cadmpeg(s, cmd, path, &selected, mesh_quality(p, cmd)?, Format::Step, CadmpegChoices::default())?,
+            Some("faceted" | "smooth") => {
+                solidcraft_io::vfs::check(path).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+                let fit = (mode == "smooth").then_some(tolerance.unwrap_or(0.01));
+                let text = solidcraft_kernel::mesh_step(&meshes, fit).map_err(|e| bad(cmd, e))?;
+                solidcraft_io::write_atomic(std::path::Path::new(path), text.as_bytes(), false)
+                    .map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+                json!({"path":path,"bytes":text.len(),"format":"Step"})
+            }
+            _ => return Err(bad(cmd, "Choose tessellated, faceted or smooth for mesh_mode")),
+        };
+        if !skipped.is_empty() {
+            let mut warnings = reply["warnings"].as_array().cloned().unwrap_or_default();
+            warnings.push(json!(format!("Mesh STEP omitted CAD bodies: {}", skipped.join(", "))));
+            reply["warnings"] = json!(warnings);
+        }
+        return Ok(reply);
+    }
+    if p.get("tolerance").is_some_and(|v| !v.is_null()) {
+        return Err(bad(cmd, "STEP tolerance requires mesh_mode smooth"));
+    }
     if products && (pmi || persistent || selections || !names.is_empty()) {
         return Err(bad(cmd, "`structure: products` cannot be combined with `pmi`, `face_names`, `persistent_face_names` or `named_selections`"));
     }
     if selections {
         super::named_selection::step_face_names(s, &bodies, &mut names)?;
     }
-    let instance_suffix = step_instance_suffix(p, cmd, Format::Step)?;
     if products && !instance_suffix {
         return Err(bad(cmd, "`structure: products` cannot be combined with `instance_suffix: false`"));
     }
@@ -6885,6 +7163,240 @@ mod tests {
         let reopened = solidcraft_io::read_design(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(reopened.canvases[0].bytes(), png.as_slice());
         assert!(reopened.canvases[0].on_face());
+    }
+
+    #[test]
+    fn voxel_gitterburg_snapshot_and_atlas_create_mesh_stocks() {
+        let dir = tempfile::Builder::new().suffix("_x").tempdir().unwrap();
+        let path = dir.path().join("Closed.npz");
+        std::fs::write(&path, solidcraft_io::test_support::npz_fixture(0, false)).unwrap();
+        let mut session = Session::default();
+        session.execute("doc.open", &json!({"path":path})).unwrap();
+        assert_eq!(session.doc.modeling_mode, Some(solidcraft_doc::ModelingMode::Voxel));
+        assert_eq!(session.model.state().bodies.iter().filter(|b| b.voxel.is_some()).count(), 1);
+        session.execute("file.insert_mesh", &json!({"path":path,"atlas_member":"Arm.l","name":"Arm"})).unwrap();
+        assert_eq!(session.model.state().bodies.iter().filter(|b| b.voxel.is_some()).count(), 2);
+        assert!(session.execute("file.insert_mesh", &json!({"path":path,"atlas_member":"Missing"})).is_err());
+    }
+
+    #[test]
+    fn voxel_gitterburg_keeps_parked_and_other_family_variants() {
+        let dir = tempfile::Builder::new().suffix("_x").tempdir().unwrap();
+        let path = dir.path().join("Variants.ald.json");
+        let mut session = Session::default();
+        let inputs =
+            |pattern: &str| json!({"Normal_lx":6,"Normal_ly":6,"Normal_lz":6,"Normal_cell":3,"Normal_type":pattern,"Normal_field_thickness":0.7});
+        let project = json!({
+            "version":5,"main_tab_id":"tpms","sub_tab_id":"Normal","inputs":inputs("Gyroid"),
+            "tpms_features":{"features":{"Normal":[]},"instances":[{"state":{"mode":"Normal","inputs":inputs("Gyroid"),"keys":[]}}]},
+            "truss_features":{"features":{"Normal":[]},"pages":{"Normal":{"inputs":inputs("BCC")}}}
+        });
+        std::fs::write(&path, project.to_string()).unwrap();
+        let result = session.execute("doc.open", &json!({"path":path})).unwrap();
+        assert_eq!(session.model.state().bodies.iter().filter(|b| b.voxel.is_some()).count(), 3, "{result}");
+        assert_eq!(session.doc.features.len(), 6);
+        assert_eq!(session.visibility.hidden_bodies.len(), 2);
+        assert!(session.undo.is_empty());
+    }
+
+    #[test]
+    fn voxel_gitterburg_open_surface_is_a_sheet_after_reload() {
+        let dir = tempfile::Builder::new().suffix("_x").tempdir().unwrap();
+        let path = dir.path().join("Sheet.ald.json");
+        let native = dir.path().join("OpenSheet.sc");
+        let project = json!({"version":5,"main_tab_id":"tpms","sub_tab_id":"Normal","tpms_features":{"morphology":"Surface"},
+            "inputs":{"Normal_lx":3,"Normal_ly":3,"Normal_lz":3,"Normal_type":"Gyroid","Normal_cell":3,"Normal_dens":30}});
+        std::fs::write(&path, project.to_string()).unwrap();
+        let mut s = Session::default();
+        s.execute("doc.open", &json!({"path":path})).unwrap();
+        assert!(s.model.state().body("Core").unwrap().voxel.is_none());
+        s.execute("file.save_as", &json!({"path":native,"cache":false,"preview":false})).unwrap();
+        let mut reopened = Session::default();
+        reopened.execute("doc.open", &json!({"path":native})).unwrap();
+        assert!(reopened.model.results.iter().all(|r| r.error.is_none()));
+        assert!(reopened.model.state().body("Core").unwrap().voxel.is_none());
+    }
+
+    #[test]
+    fn voxel_material_projects_rebuild_after_native_save() {
+        let dir = tempfile::Builder::new().suffix("_x").tempdir().unwrap();
+        let examples = std::env::var_os("SOLIDCRAFT_MATERIAL_EVIDENCE").map(std::path::PathBuf::from);
+        for (name, project) in [
+            (
+                "Equation",
+                json!({"version":5,"main_tab_id":"tpms","sub_tab_id":"Equation",
+                "inputs":{"Equation_lx":3,"Equation_ly":3,"Equation_lz":3,"Equation_type":"Implicit","Equation_custom_eq":"sin(X)*cos(Y)+sin(Y)*cos(Z)+sin(Z)*cos(X)"}}),
+            ),
+            (
+                "Catenoid",
+                json!({"version":5,"main_tab_id":"tpms","sub_tab_id":"Weierstrass Implicit",
+                "inputs":{"Weierstrass Implicit_lx":3,"Weierstrass Implicit_ly":3,"Weierstrass Implicit_lz":3,"Weierstrass Implicit_surface":"Catenoid","Weierstrass Implicit_a":0.8,"Weierstrass Implicit_thickness":0.2}}),
+            ),
+            (
+                "Fusion",
+                json!({"version":5,"main_tab_id":"fusion","sub_tab_id":"Stacked",
+                "inputs":{"Stacked_lx":3,"Stacked_ly":3,"Stacked_lz":3,"Stacked_axis":"Z"},"fusion_sequential_states":{"Stacked":{"regions":[{"tpms":"Gyroid","cell":3,"density":35},{"tpms":"BCC","cell":2,"density":32},{"tpms":"S. Diamond","cell":3,"density":40}],"merge_regions":[{"method":"Linear Interpolation (Lerp)","boundary_position":0.3},{"method":"Raised Cosine Transition","boundary_position":0.7}]}}}),
+            ),
+            (
+                "Morph",
+                json!({"version":5,"main_tab_id":"tpms","sub_tab_id":"Gyroid-Diamond Morphing",
+                "inputs":{"Gyroid-Diamond Morphing_lx":3,"Gyroid-Diamond Morphing_ly":3,"Gyroid-Diamond Morphing_lz":3,"Gyroid-Diamond Morphing_cell":3,"morph_density":35,"morph_material_1":"Gyroid","morph_material_2":"S. Diamond","morph_material_3":"BCC","morph_blend_mode":"Fixed blend","morph_blend_ratio":30,"morph_third_ratio":12.5}}),
+            ),
+            (
+                "RBF",
+                json!({"version":5,"main_tab_id":"tpms","sub_tab_id":"Equation",
+                "inputs":{"Equation_lx":3,"Equation_ly":3,"Equation_lz":3,"Equation_type":"RBF"}}),
+            ),
+            (
+                "Spinodal",
+                json!({"version":5,"main_tab_id":"porous","sub_tab_id":"Spinodal / Cahn-Hilliard",
+                "inputs":{"Spinodal / Cahn-Hilliard_lx":3,"Spinodal / Cahn-Hilliard_ly":3,"Spinodal / Cahn-Hilliard_lz":3,"Spinodal / Cahn-Hilliard_grid_size":20,"Spinodal / Cahn-Hilliard_dens":35,"Spinodal / Cahn-Hilliard_random_seed":31,"Spinodal / Cahn-Hilliard_iteration_count":60,"Spinodal / Cahn-Hilliard_mobility":1,"Spinodal / Cahn-Hilliard_epsilon":0.5,"Spinodal / Cahn-Hilliard_time_step":1,"Spinodal / Cahn-Hilliard_initial_noise":0.05,"Spinodal / Cahn-Hilliard_connectivity_method":"Bridge Islands","Spinodal / Cahn-Hilliard_build_direction":"Z+"}}),
+            ),
+            (
+                "GradedXYZ",
+                json!({"version":5,"main_tab_id":"tpms","sub_tab_id":"Gradient",
+                "inputs":{"Gradient_lx":4,"Gradient_ly":4,"Gradient_lz":4,"Gradient_type":"Gyroid","g_cell":4,"g_z_en":true,"g_z_s":20,"g_z_e":40,"g_x_en":true,"g_x_s":30,"g_x_e":50,"g_helical_en":true,"g_helical_turns":1.5}}),
+            ),
+            (
+                "HybridGrid",
+                json!({"version":5,"main_tab_id":"tpms","sub_tab_id":"Hybrid",
+                "inputs":{"Hybrid_lx":4,"Hybrid_ly":4,"Hybrid_lz":4,"hy_cell":4,"hy_axis":"Z"},
+                "hybrid_regions":[{"tpms":"Gyroid","density":30},{"tpms":"BCC","density":25}],
+                "hybrid_merge_regions":[{"method":"Raised Cosine Transition"}]}),
+            ),
+            (
+                "Helicoid",
+                json!({"version":5,"main_tab_id":"tpms","sub_tab_id":"Weierstrass Parametric",
+                "inputs":{"Weierstrass Parametric_lx":3,"Weierstrass Parametric_ly":3,"Weierstrass Parametric_lz":3,
+                "Weierstrass Parametric_surface":"Helicoid","Weierstrass Parametric_scale":1,"Weierstrass Parametric_thickness":0.35,"Weierstrass Parametric_samples":32}}),
+            ),
+            (
+                "Gyroid",
+                json!({"version":5,"main_tab_id":"tpms","sub_tab_id":"Normal",
+                "inputs":{"Normal_lx":6,"Normal_ly":6,"Normal_lz":6,"Normal_type":"Gyroid","Normal_cell":3,
+                    "Normal_dens":32,"Normal_field_thickness":0.5},"tpms_features":{"morphology":"Solid","phase":"Phase B"}}),
+            ),
+            (
+                "BCC",
+                json!({"version":5,"main_tab_id":"lattice","sub_tab_id":"Normal",
+                "inputs":{"Normal_lx":6,"Normal_ly":6,"Normal_lz":6,"Normal_type":"BCC","Normal_cell":3,"Normal_dens":25,
+                    "Normal_node_sphere_diameter_mm":1.2,"Normal_node_junction_shape":"Sphere"}}),
+            ),
+            (
+                "Gaussian",
+                json!({"version":5,"main_tab_id":"porous","sub_tab_id":"Gaussian Random Field",
+                "inputs":{"Gaussian Random Field_lx":6,"Gaussian Random Field_ly":6,"Gaussian Random Field_lz":6,
+                    "Gaussian Random Field_random_seed":42,"Gaussian Random Field_threshold":-0.015}}),
+            ),
+            (
+                "Twill",
+                json!({"version":5,"main_tab_id":"weave","sub_tab_id":"Weave",
+                "weave":{"fields":[1,4,8,8,8,12,6,2,1],"solid":{"section":"Ellipse","depth":0.65,"width":0.9},
+                "weaving":{"Cylinder":{"lift":9}},"density":{"Cylinder":{"mode":"Arc length","bands":[[20,70,1,1.4,0,360,true]]}}}}),
+            ),
+        ] {
+            let path = dir.path().join(format!("{name}.ald.json"));
+            let native = dir.path().join(format!("{name}.sc"));
+            std::fs::write(&path, project.to_string()).unwrap();
+            let mut session = Session::default();
+            session.execute("doc.open", &json!({"path":path})).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let expected = session.model.state().body("Core").unwrap().voxel.as_ref().unwrap().grid().3.to_vec();
+            assert!(expected.iter().any(|&x| x > 0.));
+            let features = session.doc.features.len();
+            session.execute("file.save_as", &json!({"path":native,"cache":false,"preview":false})).unwrap();
+            let mut reopened = Session::default();
+            reopened.execute("doc.open", &json!({"path":native})).unwrap();
+            assert_eq!(reopened.doc.features.len(), features);
+            let state = reopened.model.state();
+            let actual = state.body("Core").unwrap().voxel.as_ref().unwrap().grid().3;
+            assert_eq!(actual.len(), expected.len(), "{name}");
+            assert!(actual.iter().zip(&expected).all(|(x, y)| x.to_bits() == y.to_bits()), "{name}");
+            if let Some(output) = &examples {
+                std::fs::copy(&native, output.join(format!("{name}.sc"))).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn voxel_gitterburg_weave_import_replays_modifiers_atomically() {
+        let dir = tempfile::Builder::new().suffix("_x").tempdir().unwrap();
+        let path = dir.path().join("Sleeve.ald.json");
+        let mut session = Session::default();
+        let mut project = json!({
+            "version":5,"main_tab_id":"weave","sub_tab_id":"Weave",
+            "weave":{"fields":[1,3,6,6,6,8,4,2,1],"solid":{"section":"Circle","width":0.8},
+                "profiles":{"Cylinder":{"stack":[["Twist",15,0,100,true]]}}}
+        });
+        std::fs::write(&path, project.to_string()).unwrap();
+        session.execute("doc.open", &json!({"path":path})).unwrap();
+        assert_eq!(session.doc.modeling_mode, Some(solidcraft_doc::ModelingMode::Voxel));
+        assert_eq!(session.doc.features.len(), 5);
+        assert!(matches!(&session.doc.features[1].kind,solidcraft_doc::FeatureKind::Structure{level,..} if level.as_str().parse::<f64>()==Ok(9.)));
+        // Each radial cap now has a distinct editable feature before Twist.
+        for (index, side) in [(2, 0_u16), (3, 1_u16)] {
+            assert!(matches!(&session.doc.features[index].kind,
+                solidcraft_doc::FeatureKind::Structure{pattern,controls,..} if pattern=="Cap pattern" && controls.as_slice()==[side,1,0,0]));
+        }
+        assert!(matches!(&session.doc.features[4].kind,solidcraft_doc::FeatureKind::Structure{pattern,..} if pattern=="Twist"));
+        assert!(session.model.state().body("Core").unwrap().voxel.is_some());
+        let before = serde_json::to_value(&session.doc).unwrap();
+        project["weave"]["fields"][6] = json!(0);
+        std::fs::write(&path, project.to_string()).unwrap();
+        assert!(session.execute("doc.open", &json!({"path":path})).is_err());
+        assert_eq!(serde_json::to_value(&session.doc).unwrap(), before);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn disk_mesh_export_needs_no_resident_body() {
+        let dir = tempfile::Builder::new().suffix("_x").tempdir().unwrap();
+        let path = dir.path().join("disk.ply");
+        let mut s = Session::default();
+        let mut args = json!({"path":path,"format":"voxel-ply","options":{
+            "pattern":"Gyroid","size":[8,8,4],"spacing":0.25,"pitch":4,"thickness":1
+        }});
+        for pattern in ["Gyroid", "BCC", "Plain"] {
+            args["options"]["pattern"] = json!(pattern);
+            let result = s.execute("file.export", &args).unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            assert_eq!(result["bytes"], bytes.len());
+            assert!(solidcraft_io::read_ply_mesh(&bytes, "disk").is_ok());
+        }
+        let old = std::fs::read(&path).unwrap();
+        args["options"]["spacing"] = json!(0);
+        assert!(s.execute("file.export", &args).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+    }
+
+    #[test]
+    fn voxel_vtu_exports_tetrahedra_from_one_grid_only() {
+        let dir = tempfile::Builder::new().suffix("_x").tempdir().unwrap();
+        let path = dir.path().join("cube.vtu");
+        let mut s = Session::default();
+        s.execute("file.new", &json!({"mode":"voxel","voxel_spacing":1})).unwrap();
+        s.execute("solid.box", &json!({"length":4,"width":4,"height":4,"body_name":"Block"})).unwrap();
+        let report = s.execute("file.export", &json!({"path":path})).unwrap();
+        assert_eq!(report["format"], "VTU");
+        let xml = std::fs::read_to_string(&path).unwrap();
+        let ply = dir.path().join("grid.ply");
+        let vtp = dir.path().join("grid.vtp");
+        for out in [&ply, &vtp] {
+            s.execute("file.export", &json!({"path":out})).unwrap();
+        }
+        let bytes = std::fs::read(ply).unwrap();
+        let (n, m) = solidcraft_io::ply_counts(&bytes).unwrap();
+        assert!(n > 4 && m > 4);
+        assert!(solidcraft_io::read_ply_mesh(&bytes, "Block").is_ok());
+        let surface = std::fs::read_to_string(vtp).unwrap();
+        assert!(surface.contains(&format!(r#"NumberOfPoints="{n}""#)));
+        assert!(surface.contains(&format!(r#"NumberOfPolys="{m}""#)));
+        assert!(surface.contains(&format!("\n{}\n</DataArray></Polys>", m * 3)));
+        // Four cells per axis and six tetrahedra per cell, sharing all corner nodes.
+        assert!(xml.contains(r#"NumberOfPoints="125" NumberOfCells="384""#));
+        s.execute("solid.box", &json!({"length":4,"width":4,"height":4,"corner":[10,0,0],"body_name":"Spare"})).unwrap();
+        assert!(s.execute("file.export", &json!({"path":path})).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), xml);
+        s.execute("file.export", &json!({"path":path,"format":"vtu","bodies":["Spare"]})).unwrap();
     }
 
     /// #9449: a 3MF export carries a picture of the part as its package thumbnail.

@@ -763,6 +763,7 @@ dependencies = [
  "cad-mesh",
  "cad-values",
  "libm",
+ "rayon",
  "serde",
  "solidcore-numerics",
 ]
@@ -2692,6 +2693,64 @@ dependencies = [
 ]
 
 [[package]]
+name = "gear-analysis"
+version = "0.1.0"
+dependencies = [
+ "gear-core",
+ "gear-geometry",
+]
+
+[[package]]
+name = "gear-bridge"
+version = "0.1.0"
+dependencies = [
+ "gear-analysis",
+ "gear-cad",
+ "gear-core",
+ "gear-geometry",
+ "gear-synth",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "gear-cad"
+version = "0.1.0"
+dependencies = [
+ "gear-core",
+ "gear-geometry",
+]
+
+[[package]]
+name = "gear-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "gear-geometry",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "gear-geometry"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "gear-synth"
+version = "0.1.0"
+dependencies = [
+ "gear-analysis",
+ "gear-core",
+ "gear-geometry",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3736,6 +3795,10 @@ name = "mach2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
+
+[[package]]
+name = "machine-elements"
+version = "0.1.0"
 
 [[package]]
 name = "maybe-owned"
@@ -6639,6 +6702,15 @@ dependencies = [
  "solidcore-convert",
  "solidcore-ops",
  "solidcore-record",
+ "solidcore-step-export",
+]
+
+[[package]]
+name = "solidcore-step-export"
+version = "0.1.0"
+dependencies = [
+ "solidcore",
+ "solidcore-record",
 ]
 
 [[package]]
@@ -6867,6 +6939,7 @@ dependencies = [
  "solidcraft-sketch",
  "solidcraft-testkit",
  "solidcraft-viewport",
+ "tempfile",
  "thiserror 2.0.21",
  "web-time",
 ]
@@ -6895,8 +6968,10 @@ dependencies = [
  "craft-script",
  "crc32fast",
  "flate2",
+ "gear-bridge",
  "image",
  "log",
+ "machine-elements",
  "png",
  "quick-xml",
  "resvg",
@@ -7565,6 +7640,7 @@ dependencies = [
  "getrandom 0.2.17",
  "image",
  "log",
+ "machine-elements",
  "minisign-verify",
  "nix 0.31.3",
  "pollster 0.4.0",

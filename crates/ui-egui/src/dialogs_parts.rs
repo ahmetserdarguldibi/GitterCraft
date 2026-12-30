@@ -12,6 +12,33 @@ use crate::dialogs::Kind;
 use crate::selection::{EDGES, FACES, SelInput};
 use crate::tool_form::Field;
 
+pub(crate) fn saved_detail(app: &SolveApp, component: u64) -> usize {
+    let value = app
+        .session
+        .doc
+        .components
+        .iter()
+        .find(|c| c.id == component)
+        .and_then(|c| c.metadata.get(machine_elements::DETAIL_KEY))
+        .and_then(|data| data.get("level"))
+        .and_then(Value::as_str);
+    machine_elements::detail_index(value)
+}
+
+pub(crate) fn detail_row(host: &mut impl crate::dialogs::tool_body::ToolBody, level: &mut usize, catalogue: bool) {
+    let choices = [tr!("machine.simple"), tr!("machine.standard"), tr!("machine.detailed")];
+    host.show([Field::choice("machine_detail", tr!("machine.detail"), level, &choices)]);
+    if catalogue && *level == 2 {
+        host.show([Field::hint("detail_scope", tr!("machine.scope"))]);
+    }
+}
+
+pub(crate) fn set_detail(p: &mut Value, level: usize) {
+    if let Some(key) = machine_elements::DETAIL_LEVELS.get(level) {
+        p["detail"] = json!(key);
+    }
+}
+
 /// One family of the library.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Family {
@@ -93,6 +120,7 @@ const SYSTEMS: [(&str, &str); 2] = [("metric", "Metric"), ("inch", "Inch")];
 
 #[derive(Clone, Debug)]
 pub struct Pt {
+    pub detail: usize,
     pub family: usize,
     pub size: usize,
     /// Index into the family's lengths (none: the default length).
@@ -133,6 +161,7 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
         name: String::new(),
         lib: None,
         flip: false,
+        detail: 1,
         modeled: false,
         from_gallery: false,
         hole: None,
@@ -193,7 +222,9 @@ fn hole_size(app: &SolveApp, family: &str, sel: &Sel) -> Option<(f64, Option<Str
 pub fn insert_params(lib: &[Family], k: &Pt, holes: &[Sel]) -> Result<Value, String> {
     let f = lib.get(k.family).ok_or("the parts library is empty")?;
     let mut p = part_recipe(f, k.size, k.length).ok_or("pick a size")?;
-    if f.threaded && k.modeled {
+    if k.detail != 1 {
+        set_detail(&mut p, k.detail);
+    } else if f.threaded && k.modeled {
         p["thread"] = json!("modeled");
     }
     // The list always shows a material, so every part inserted here is named with it.
@@ -380,7 +411,10 @@ pub(crate) fn fields(app: &mut SolveApp, k: &mut Pt, inputs: &[SelInput], host: 
     if !materials.is_empty() {
         fields.push(Field::choice("pt_grade", "Material", &mut grade, &materials));
     }
-    fields.extend(thread_fields(f, &mut k.modeled));
+    detail_row(host, &mut k.detail, true);
+    if k.detail == 1 {
+        fields.extend(thread_fields(f, &mut k.modeled));
+    }
     fields.push(Field::toggle("pt_flip", "Flip", &mut k.flip).target("sketch_palette:toggle:pt_flip"));
     fields.push(Field::text("name", "Name", &mut k.name, tr!("parts.automatic_name")));
     let resource = part_recipe(f, k.size, current_length).as_ref().map(preview_resource).unwrap_or_default();
@@ -483,6 +517,22 @@ fn dimension_label(key: &str) -> Option<&'static str> {
         "thread" => "parts.dimension.thread",
         "thread_length" => "parts.dimension.thread_length",
         "width" => "parts.dimension.width",
+        "chain_pitch" => "parts.dimension.chain_pitch",
+        "datum_length" => "parts.dimension.datum_length",
+        "flange" => "parts.dimension.flange",
+        "free_diameter" => "parts.dimension.free_diameter",
+        "hole" => "parts.dimension.hole",
+        "hub" => "parts.dimension.hub",
+        "inner_width" => "parts.dimension.inner_width",
+        "length" => "parts.dimension.length",
+        "nominal" => "parts.dimension.nominal",
+        "outside_length" => "parts.dimension.outside_length",
+        "pin" => "parts.dimension.pin",
+        "plate_height" => "parts.dimension.plate_height",
+        "plate_thickness" => "parts.dimension.plate_thickness",
+        "radial_width" => "parts.dimension.radial_width",
+        "rod" => "parts.dimension.rod",
+        "roller" => "parts.dimension.roller",
         _ => return None,
     })
 }
@@ -720,6 +770,7 @@ mod tests {
             name: String::new(),
             lib: None,
             flip: false,
+            detail: 1,
             modeled: false,
             from_gallery: true,
             hole: None,
@@ -746,6 +797,7 @@ mod tests {
             name: String::new(),
             lib: None,
             flip: false,
+            detail: 1,
             modeled: false,
             from_gallery: false,
             hole: None,
@@ -776,6 +828,7 @@ mod tests {
             name: "Front bearing".into(),
             lib: None,
             flip: false,
+            detail: 1,
             modeled: false,
             from_gallery: false,
             hole: None,
@@ -803,6 +856,7 @@ mod tests {
             name: String::new(),
             lib: None,
             flip: true,
+            detail: 1,
             modeled: false,
             from_gallery: false,
             hole: None,
@@ -838,6 +892,21 @@ mod tests {
         assert_eq!(chosen(&h)["flip"], true);
     }
 
+    #[test]
+    fn machine_elements_levels_reach_insert() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.start("parts.insert");
+        for level in [1, 0, 2] {
+            let Kind::Part(k) = &mut h.app.dialog.as_mut().unwrap().kind else { panic!() };
+            k.detail = level;
+            h.frames(2);
+            let Kind::Part(k) = &h.app.dialog.as_ref().unwrap().kind else { panic!() };
+            let params = &commands(&h.app, k, &[]).unwrap()[0].1;
+            assert_eq!(params["detail"].as_str().unwrap_or("standard"), machine_elements::DETAIL_LEVELS[level]);
+        }
+    }
+
     /// The Modeled thread checkbox is there for a part with a metric thread, and ticking it
     /// reaches the command; a cosmetic thread, the default, sends nothing, as before.
     #[test]
@@ -867,6 +936,7 @@ mod tests {
             name: String::new(),
             lib: None,
             flip: false,
+            detail: 1,
             modeled: true,
             from_gallery: false,
             hole: None,

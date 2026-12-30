@@ -1,0 +1,92 @@
+{
+  "ar": {
+    "cmd.voxel.weave_report": "حجم النسيج",
+    "help.voxel.weave_report": "قياس حجم المادة وعرض نسبة المساحة حسب الارتفاع.",
+    "ui.weave.excess": "حجم المادة يتجاوز الحجم المرجعي.",
+    "ui.weave.material": "حجم المادة",
+    "ui.weave.porosity": "المسامية",
+    "ui.weave.ratio": "نسبة المساحة حسب الارتفاع (%)",
+    "ui.weave.reference": "الحجم المرجعي",
+    "ui.weave.select": "اختر جسم نسيج بارامتري."
+  },
+  "de": {
+    "cmd.voxel.weave_report": "Gewebevolumen",
+    "help.voxel.weave_report": "Materialvolumen messen und Flächenanteil über der Höhe anzeigen.",
+    "ui.weave.excess": "Materialvolumen übersteigt Referenzvolumen.",
+    "ui.weave.material": "Materialvolumen",
+    "ui.weave.porosity": "Porosität",
+    "ui.weave.ratio": "Flächenanteil über der Höhe (%)",
+    "ui.weave.reference": "Referenzvolumen",
+    "ui.weave.select": "Parametrischen Gewebekörper auswählen."
+  },
+  "en": {
+    "cmd.voxel.weave_report": "Weave volume",
+    "help.voxel.weave_report": "Measure material volume and plot area percentage by height.",
+    "ui.weave.excess": "Material exceeds the reference volume.",
+    "ui.weave.material": "Material volume",
+    "ui.weave.porosity": "Porosity",
+    "ui.weave.ratio": "Material area by height (%)",
+    "ui.weave.reference": "Reference volume",
+    "ui.weave.select": "Select a parametric Weave body."
+  },
+  "he": {
+    "cmd.voxel.weave_report": "נפח אריגה",
+    "help.voxel.weave_report": "מדידת נפח החומר והצגת אחוז השטח לפי גובה.",
+    "ui.weave.excess": "נפח החומר עולה על נפח הייחוס.",
+    "ui.weave.material": "נפח חומר",
+    "ui.weave.porosity": "נקבוביות",
+    "ui.weave.ratio": "אחוז שטח לפי גובה (%)",
+    "ui.weave.reference": "נפח ייחוס",
+    "ui.weave.select": "בחר גוף אריגה פרמטרי."
+  },
+  "ja": {
+    "cmd.voxel.weave_report": "織物の体積",
+    "help.voxel.weave_report": "材料の体積と高さ別の面積率を表示します。",
+    "ui.weave.excess": "材料体積が基準体積を超えています。",
+    "ui.weave.material": "材料体積",
+    "ui.weave.porosity": "空隙率",
+    "ui.weave.ratio": "高さ別の材料面積率 (%)",
+    "ui.weave.reference": "基準体積",
+    "ui.weave.select": "パラメトリック織物ボディを選択してください。"
+  },
+  "ko": {
+    "cmd.voxel.weave_report": "직조 부피",
+    "help.voxel.weave_report": "재료 부피와 높이별 면적 비율을 표시합니다.",
+    "ui.weave.excess": "재료 부피가 기준 부피를 초과합니다.",
+    "ui.weave.material": "재료 부피",
+    "ui.weave.porosity": "공극률",
+    "ui.weave.ratio": "높이별 재료 면적 비율 (%)",
+    "ui.weave.reference": "기준 부피",
+    "ui.weave.select": "파라메트릭 직조 바디를 선택하세요."
+  },
+  "tr": {
+    "cmd.voxel.weave_report": "Örgü hacmi",
+    "help.voxel.weave_report": "Malzeme hacmini ölçün ve yüksekliğe göre alan oranını görüntüleyin.",
+    "ui.weave.excess": "Malzeme hacmi referans hacmini aşıyor.",
+    "ui.weave.material": "Malzeme hacmi",
+    "ui.weave.porosity": "Gözeneklilik",
+    "ui.weave.ratio": "Yüksekliğe göre malzeme alanı (%)",
+    "ui.weave.reference": "Referans hacmi",
+    "ui.weave.select": "Parametrik bir örgü gövdesi seçin."
+  },
+  "vi": {
+    "cmd.voxel.weave_report": "Thể tích dệt",
+    "help.voxel.weave_report": "Đo thể tích vật liệu và vẽ tỷ lệ diện tích theo chiều cao.",
+    "ui.weave.excess": "Thể tích vật liệu vượt mức tham chiếu.",
+    "ui.weave.material": "Thể tích vật liệu",
+    "ui.weave.porosity": "Độ rỗng",
+    "ui.weave.ratio": "Tỷ lệ diện tích theo chiều cao (%)",
+    "ui.weave.reference": "Thể tích tham chiếu",
+    "ui.weave.select": "Chọn khối dệt tham số."
+  },
+  "zh": {
+    "cmd.voxel.weave_report": "编织体积",
+    "help.voxel.weave_report": "测量材料体积并按高度绘制面积占比。",
+    "ui.weave.excess": "材料体积超过参考体积。",
+    "ui.weave.material": "材料体积",
+    "ui.weave.porosity": "孔隙率",
+    "ui.weave.ratio": "各高度的材料面积占比 (%)",
+    "ui.weave.reference": "参考体积",
+    "ui.weave.select": "请选择参数化编织实体。"
+  }
+}

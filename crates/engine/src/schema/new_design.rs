@@ -1,9 +1,7 @@
 //! Contracts and result types for the commands in `cmd/file.rs` that start a design: `file.new`
 //! (#13305).
 //!
-//! The handler reads its parameters from the raw JSON, so the key here reads as the handler reads
-//! it. `file.new` refuses nothing: a `name` that is not text is read as left out, so the
-//! handler has no message of its own for the check to keep.
+//! The handler validates the mode and grid spacing together before replacing the active design.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -14,6 +12,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct NewDesignParams {
+    /// "cad" (default), "voxel" or "hybrid". Hybrid retains CAD solids alongside voxel grids.
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// Positive grid spacing in millimetres for voxel or hybrid mode. Default 0.5.
+    #[serde(default)]
+    pub voxel_spacing: Option<f64>,
     /// The design's name. Default: "Untitled". A name other than "Untitled" (and not blank) is
     /// the user's own, so Save As offers it as the file name.
     #[serde(default)]

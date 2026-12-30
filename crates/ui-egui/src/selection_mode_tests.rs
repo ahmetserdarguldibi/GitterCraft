@@ -43,6 +43,244 @@ fn set_mode(h: &mut Harness, mode: PickMode) {
     assert_eq!(h.app.ui.pick_mode, mode);
 }
 
+#[test]
+fn selection_strip_switches_and_clears_solid_presets() {
+    use crate::select_other::AreaFilter;
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.frames(3);
+    let first = crate::scenario::rect_of("selection_strip:point").unwrap();
+    let last = crate::scenario::rect_of("selection_strip:body").unwrap();
+    assert!((first.union(last).center().x - h.ctx.content_rect().center().x).abs() <= 1.0);
+    assert!(first.top() >= crate::scenario::rect_of("toolbar_tab:MODEL").unwrap().bottom());
+    h.step(&json!({"click": {"handle": "tab:SURFACE"}})).unwrap();
+    assert_eq!(crate::scenario::rect_of("selection_strip:point"), Some(first));
+    for (key, preset) in [("point", AreaFilter::Vertices), ("line", AreaFilter::Edges), ("surface", AreaFilter::Faces), ("body", AreaFilter::Bodies)]
+    {
+        let handle = format!("selection_strip:{key}");
+        assert_eq!(crate::scenario::rect_of(&handle).unwrap().size(), egui::Vec2::splat(25.0));
+        h.step(&json!({"click": {"handle": handle}})).unwrap();
+        assert!(preset.active(&h.app), "{key}");
+    }
+    h.step(&json!({"click": {"handle": "selection_strip:body"}})).unwrap();
+    assert!(AreaFilter::All.active(&h.app));
+}
+
+#[test]
+fn selection_strip_clicks_on_a_box_respect_the_filter() {
+    check_box_selection("cad");
+}
+
+#[test]
+fn selection_strip_clicks_on_a_voxel_box_respect_the_filter() {
+    check_box_selection("voxel");
+}
+
+fn check_box_selection(mode: &str) {
+    let mut h = Harness::new();
+    h.app.run("file.new", json!({"mode":mode})).unwrap();
+    h.app.run("solid.box", json!({"length":20,"width":20,"height":20,"corner":[0,0,0]})).unwrap();
+    h.app.set_origin_shown(false);
+    h.call("ui.view", json!({"view":"top"}));
+    h.call("ui.view", json!({"view":"fit"}));
+    h.frames(3);
+    for (kind, x, y, offset) in [("body", 10., 10., 0.), ("surface", 10., 10., 0.), ("line", 10., 0., 8.), ("point", 20., 0., 9.)] {
+        h.step(&json!({"click":{"handle":format!("selection_strip:{kind}")}})).unwrap();
+        h.frames(30);
+        let proj = crate::viewport::projection(&h.app, h.app.viewport.rect.unwrap());
+        let at = proj.to_screen(Vec3::new(x, y, 20.)).unwrap() + egui::vec2(0., offset);
+        let click = json!({"x":at.x,"y":at.y});
+        if kind == "surface" {
+            assert!(h.app.session.selection.is_empty());
+        }
+        let hits = crate::viewport::pick(&h.app, &proj, at);
+        let candidate = crate::viewport::candidate(&h.app, &hits);
+        let result = h.call("ui.click", click);
+        let selected = h.app.session.selection.as_slice();
+        assert!(
+            matches!(
+                (kind, selected),
+                ("body", [Sel::Body { .. }]) | ("surface", [Sel::Face { .. }]) | ("line", [Sel::Edge { .. }]) | ("point", [Sel::Vertex { .. }])
+            ),
+            "{mode} {kind} at {at:?}: {selected:?}, candidate {candidate:?}, viewport {:?}, nav {:?}, result {result}",
+            h.app.viewport.rect,
+            h.app.viewport.layout.as_ref().map(|l| l.navigation)
+        );
+    }
+}
+
+#[test]
+fn texture_respects_body_and_surface_before_and_during_picking() {
+    let mut h = Harness::new();
+    h.app.run("file.new", json!({"mode":"voxel"})).unwrap();
+    h.app.run("solid.box", json!({"length":10,"width":10,"height":10,"body_name":"Block"})).unwrap();
+    let point = Vec3::new(5., 5., 10.);
+    let hit = Hit::Face { body: "Block".into(), index: 0, point };
+    let hits = std::slice::from_ref(&hit);
+    for (mode, expected) in
+        [(PickMode::Bodies, Sel::Body { name: "Block".into() }), (PickMode::Faces, Sel::Face { body: "Block".into(), index: 0, point })]
+    {
+        h.app.ui.pick_mode = mode;
+        h.app.session.selection = vec![expected.clone()];
+        let d = crate::dialogs::Dialog::for_command(&h.app, "structure.texture").unwrap();
+        assert_eq!(d.inputs[0].items, [expected.clone()]);
+        h.app.session.selection.clear();
+        h.app.dialog = crate::dialogs::Dialog::for_command(&h.app, "structure.texture");
+        assert!(h.app.dialog.is_some());
+        assert_eq!(crate::viewport::candidate(&h.app, hits).unwrap().1, expected);
+        assert_eq!(crate::viewport::candidates(&h.app, hits)[0].1, expected);
+        h.app.dialog = None;
+    }
+}
+
+#[test]
+fn voxel_structure_body_mode_uses_only_an_unambiguous_target() {
+    let mut h = Harness::new();
+    h.app.run("file.new", json!({"mode":"voxel"})).unwrap();
+    h.app.run("solid.box", json!({"length":10,"width":10,"height":10,"body_name":"Block"})).unwrap();
+    h.app.ui.pick_mode = PickMode::Bodies;
+    for id in ["structure.texture", "structure.network"] {
+        let (_, inputs) = crate::dialogs_structures::start(&h.app, id).unwrap();
+        assert_eq!(inputs[0].items, [Sel::Body { name: "Block".into() }]);
+    }
+    h.app.run("solid.box", json!({"corner":[20,0,0],"length":10,"width":10,"height":10,"operation":"new"})).unwrap();
+    for id in ["structure.texture", "structure.network"] {
+        let (_, inputs) = crate::dialogs_structures::start(&h.app, id).unwrap();
+        assert!(inputs[0].items.is_empty());
+    }
+}
+
+#[test]
+fn voxel_extrusion_face_drives_texture() {
+    for (tool, before) in [("structure.texture", true), ("structure.texture", false)] {
+        let mut h = Harness::new();
+        h.app.home.show(0);
+        h.app.ui.pick_mode = PickMode::Bodies;
+        h.app.ui.visual_style = 1;
+        h.frames(3);
+        h.step(&json!({"click":{"handle":"home:voxel"}})).unwrap();
+        h.frames(3);
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.app.run("sketch.rectangle.two_point", json!({"p0":[-6,-6],"p1":[6,6]})).unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        h.app.run("solid.extrude", json!({"distance":10,"body_name":"Block"})).unwrap();
+        h.frames(4);
+        for (kind, point) in [("point", Vec3::new(6., -6., 10.)), ("line", Vec3::new(6., -6., 5.))] {
+            h.step(&json!({"click":{"handle":format!("selection_strip:{kind}")}})).unwrap();
+            h.frames(3);
+            let proj = crate::viewport::projection(&h.app, h.app.viewport.rect.unwrap());
+            let at = proj.to_screen(point).unwrap();
+            h.call("ui.move", json!({"x":at.x,"y":at.y}));
+            h.frames(2);
+            assert!(
+                matches!((kind, &h.app.viewport.hover), ("point", Some(Hit::Vertex { .. })) | ("line", Some(Hit::Edge { .. }))),
+                "{kind}: {:?}",
+                h.app.viewport.hover
+            );
+            h.call("ui.click", json!({"x":at.x,"y":at.y}));
+            assert!(
+                matches!((kind, h.app.session.selection.as_slice()), ("point", [Sel::Vertex { .. }]) | ("line", [Sel::Edge { .. }])),
+                "{kind}: {:?}",
+                h.app.session.selection
+            );
+        }
+        h.step(&json!({"click":{"handle":"selection_strip:surface"}})).unwrap();
+        if !before {
+            h.app.start(tool);
+        }
+        h.frames(24);
+        let proj = crate::viewport::projection(&h.app, h.app.viewport.rect.unwrap());
+        let at = proj.to_screen(Vec3::new(0., -6., 5.)).unwrap();
+        h.call("ui.move", json!({"x":at.x,"y":at.y}));
+        h.frames(2);
+        assert!(matches!(h.app.viewport.hover, Some(Hit::Face { .. })), "{:?}", h.app.viewport.hover);
+        let feedback = crate::viewport::build_highlight(&h.app);
+        assert!(!feedback.tris.is_empty() || feedback.blocks.iter().any(|block| !block.bytes.vertices.is_empty()), "missing voxel face fill");
+        h.call("ui.click", json!({"x":at.x,"y":at.y}));
+        if before {
+            assert!(matches!(h.app.session.selection.as_slice(), [Sel::Face { .. }]), "{:?}", h.app.session.selection);
+            h.app.start(tool);
+        }
+        let d = h.app.dialog.as_ref().unwrap();
+        let crate::dialogs::Kind::Structure(form) = &d.kind else { panic!() };
+        let batch = crate::dialogs_structures::commands(&h.app, form, &d.inputs).unwrap();
+        assert_eq!(batch[0].1["axis"], "Auto");
+        assert!(batch[0].1["face"].is_array());
+        crate::dialogs::confirm(&mut h.app);
+        h.settle();
+        assert_eq!(h.app.session.doc.features.len(), 3, "{tool}: {:?}", h.app.status);
+        let state = h.app.session.model.state();
+        let body = state.body("Block").unwrap();
+        let (points, _) = body.body.triangle_mesh().unwrap();
+        assert!(points.iter().any(|p| p.y < -6.1), "{tool}");
+        assert!(points.iter().all(|p| p.y <= 6.01), "{tool}");
+    }
+}
+
+#[test]
+fn voxel_extrusion_strip_picks_and_toggles_each_kind() {
+    let mut h = Harness::new();
+    h.app.run("file.new", json!({"mode":"voxel"})).unwrap();
+    h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+    h.app.run("sketch.rectangle.two_point", json!({"p0":[0,0],"p1":[21.3,19.7]})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h.app.run("solid.extrude", json!({"distance":10.3,"body_name":"Block"})).unwrap();
+    h.app.run("solid.box", json!({"corner":[32,0,0],"length":10,"width":10,"height":10,"operation":"new"})).unwrap();
+    h.app.set_origin_shown(false);
+    h.call("ui.view", json!({"view":"fit"}));
+    h.frames(4);
+    let v = Vec3::new;
+    for (kind, a, b) in [
+        ("point", v(21.3, 0., 10.3), v(0., 0., 10.3)),
+        ("line", v(10., 0., 10.3), v(21.3, 10., 10.3)),
+        ("surface", v(10., 10., 10.3), v(10., 0., 5.)),
+        ("body", v(10., 10., 10.3), v(37., 5., 10.)),
+    ] {
+        h.step(&json!({"click":{"handle":format!("selection_strip:{kind}")}})).unwrap();
+        for (point, count) in [(a, 1), (b, 2), (a, 1)] {
+            h.frames(24);
+            let proj = crate::viewport::projection(&h.app, h.app.viewport.rect.unwrap());
+            let at = proj.to_screen(point).unwrap() + egui::vec2(-4., 3.);
+            h.call("ui.click", json!({"x":at.x,"y":at.y}));
+            let selected = &h.app.session.selection;
+            assert_eq!(selected.len(), count, "{kind} at {at:?} {point:?}: {selected:?}, hits {:?}", crate::viewport::pick(&h.app, &proj, at));
+            assert!(
+                selected.iter().all(|s| matches!(
+                    (kind, s),
+                    ("point", Sel::Vertex { .. }) | ("line", Sel::Edge { .. }) | ("surface", Sel::Face { .. }) | ("body", Sel::Body { .. })
+                )),
+                "{kind}: {selected:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn solid_presets_limit_hits_and_restore_all() {
+    use crate::select_other::AreaFilter;
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.frames(2);
+    let hits = [
+        Hit::Face { body: "Base".into(), index: 0, point: Vec3::ZERO },
+        Hit::Edge { body: "Base".into(), index: 0, mid: Vec3::ZERO, point: Vec3::ZERO },
+        Hit::Vertex { body: "Base".into(), point: Vec3::ZERO },
+    ];
+    for (key, preset, expected) in [
+        ("body", AreaFilter::Bodies, [true, false, false]),
+        ("surface", AreaFilter::Faces, [true, false, false]),
+        ("line", AreaFilter::Edges, [false, true, false]),
+        ("point", AreaFilter::Vertices, [false, false, true]),
+        ("all", AreaFilter::All, [true; 3]),
+    ] {
+        h.step(&json!({"click": {"handle": "nav:slot:selection_mode"}})).unwrap();
+        h.step(&json!({"click": {"handle": format!("nav:selection:preset:{key}")}})).unwrap();
+        assert!(preset.active(&h.app));
+        assert_eq!(hits.each_ref().map(|hit| crate::selection_mode::allowed(&h.app, hit)), expected);
+        assert_eq!(h.app.ui.pick_mode == PickMode::Bodies, preset == AreaFilter::Bodies);
+    }
+}
+
 /// Each mode turns a click on a face into its own kind of object (#4255); without components a
 /// body is its own part and component, and the sketch mode picks no faces at all.
 #[test]

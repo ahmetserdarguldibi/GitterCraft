@@ -856,7 +856,7 @@ fn start_placing(app: &mut SolveApp) {
 /// The Review list along the right of the view, below the view navigator.
 fn review_list(app: &mut SolveApp, ctx: &egui::Context, rect: Rect) -> Option<Rect> {
     let t = Tokens::get();
-    let axis = crate::viewport::axis_rect(app, rect);
+    let axis = crate::viewport::navigator_bounds(app, rect);
     let top =
         if axis.is_positive() && axis.right() > rect.right() - LIST_WIDTH - t.space_8 { axis.bottom() + t.space_8 } else { rect.top() + t.space_8 };
     let nav_top = app.viewport.layout.as_ref().map(|l| l.navigation).filter(|n| n.is_positive()).map_or(rect.bottom(), |n| n.top());

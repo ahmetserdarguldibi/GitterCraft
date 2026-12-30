@@ -19,7 +19,8 @@ pub fn render_tab(tab: &str) -> bool {
 pub fn word_cased(name: &str) -> String {
     name.split_whitespace()
         .map(|word| {
-            let lower = word.to_lowercase();
+            // "İ" lowers to "i" and a combining dot, which would show a second dot: "DİŞLİ" is "Dişli".
+            let lower = word.to_lowercase().replace("i\u{307}", "i");
             let mut chars = lower.chars();
             chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
         })
@@ -30,11 +31,15 @@ pub fn word_cased(name: &str) -> String {
 /// A ribbon tab's name as the ribbon shows it, in the current language: "SHEET METAL" reads
 /// "Sheet Metal", or "Blech" in German. A partial catalog may translate only the word-cased name.
 pub fn tab_name(tab: &str) -> String {
+    if tab == "MASSGENERATOR" {
+        return "MassGenerator".into();
+    }
     let cased = word_cased(solidcraft_ui_text::tr_label(tab_label(tab)));
     solidcraft_ui_text::tr_label(&cased).to_string()
 }
 
-pub const TABS: &[&str] = &["MODEL", "SURFACE", "ASSEMBLE", "INSERT", "INSPECT", "ANNOTATE", "MANAGE", "VIEW"];
+pub const TABS: &[&str] =
+    &["MODEL", "SURFACE", "TEXTURE", "WEAVEN", "LATTICE", "ASSEMBLE", "INSERT", "INSPECT", "ANNOTATE", "MASSGENERATOR", "MANAGE", "VIEW"];
 
 /// The contextual tab Assemble mode opens while it runs, as a sketch opens SKETCH
 /// ([`crate::environment::Assemble`]).
@@ -49,6 +54,8 @@ pub fn drawing_tab(tab: &str) -> bool {
 /// Unique saved tab keys keep Drawing customisations separate from Design.
 pub fn tab_label(tab: &str) -> &str {
     match tab {
+        // Keep the saved Gear key for toolbar customisations and automation.
+        "GEAR" => "MACHINE ELEMENTS",
         "DRAWING LAYOUT" => "Layout",
         "DRAWING ANNOTATE" => "Annotate",
         "DRAWING PARTS" => "Parts & Tables",
@@ -377,6 +384,7 @@ fn focus_workspace(app: &mut crate::SolveApp, workspace: &str) -> Result<(), Str
 /// and the utility tabs keep the main accent.
 pub const TAB_ACCENTS: TabTable = TabTable::new(&[
     tab_style("MODEL", AccentRamp::Main, None),
+    tab_style("GEAR", AccentRamp::Main, None),
     tab_style("SKETCH", AccentRamp::Sketch, Some("sketch")),
     tab_style("SURFACE", AccentRamp::Surface, Some("surface")),
     tab_style("MESH", AccentRamp::Mesh, Some("mesh")),
@@ -388,6 +396,7 @@ pub const TAB_ACCENTS: TabTable = TabTable::new(&[
     tab_style("INSERT", AccentRamp::Main, None),
     tab_style("INSPECT", AccentRamp::Main, None),
     tab_style("ANNOTATE", AccentRamp::Main, None),
+    tab_style("MASSGENERATOR", AccentRamp::Main, None),
     tab_style("MANAGE", AccentRamp::Main, None),
     tab_style("VIEW", AccentRamp::Main, None),
     tab_style("RENDER", AccentRamp::Render, None),
@@ -1136,6 +1145,39 @@ pub const SECTIONS: &[Section] = &[
     },
     Section { tab: "WELDMENTS", panel: "MODIFY", promoted: 1, ids: &["frame.rotate_member", "frame.trim"] },
     Section { tab: "WELDMENTS", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
+    // Insert Gear, pulleys and the couplings keep their home tabs (INSERT and ASSEMBLE).
+    Section { tab: "GEAR", panel: "CREATE", promoted: 4, ids: &["gear.spur", "gear.helical", "gear.herringbone", "gear.ring"] },
+    Section { tab: "GEAR", panel: "MODIFY", promoted: 1, ids: &["gear.edit", "parts.resize"] },
+    Section {
+        tab: "GEAR",
+        panel: "LIBRARY",
+        promoted: 2,
+        ids: &["parts.library", "pulley.insert", "parts.fastener", "parts.insert", "generator.insert"],
+    },
+    Section { tab: "GEAR", panel: "JOINTS", promoted: 1, ids: &["joint.gear", "joint.rack_pinion"] },
+    // Drawn cylinders named as shafts, and the gears between them.
+    Section { tab: "GEAR", panel: "SHAFT", promoted: 2, ids: &["gear.shaft.assign", "gear.shaft.remove"] },
+    Section { tab: "GEAR", panel: "GEARS", promoted: 3, ids: &["gear.pair.create", "gear.pair.update", "gear.project"] },
+    Section { tab: "GEAR", panel: "CHECK", promoted: 2, ids: &["joint.drive", "inspect.interference"] },
+    // Secondary access to inspect and export must preserve each tool’s home tab.
+    Section { tab: "TEXTURE", panel: "CREATE", promoted: 2, ids: &["structure.texture", "solid.cell_grid"] },
+    Section { tab: "TEXTURE", panel: "MODIFY", promoted: 4, ids: &["structure.tune", "appearance.assign", "canvas.decal", "canvas.insert"] },
+    Section { tab: "TEXTURE", panel: "INSPECT", promoted: 2, ids: &["inspect.measure", "inspect.section"] },
+    Section { tab: "TEXTURE", panel: "MESH", promoted: 2, ids: &["mesh.convert", "file.save_mesh"] },
+    Section { tab: "MASSGENERATOR", panel: "CREATE", promoted: 1, ids: &["mass.setup"] },
+    Section { tab: "WEAVEN", panel: "CREATE", promoted: 1, ids: &["structure.network"] },
+    Section { tab: "WEAVEN", panel: "MODIFY", promoted: 2, ids: &["structure.tune", "structure.anatomy"] },
+    Section {
+        tab: "WEAVEN",
+        panel: "INSPECT",
+        promoted: 4,
+        ids: &["inspect.measure", "voxel.weave_report", "voxel.compression", "voxel.rustmech", "inspect.section"],
+    },
+    Section { tab: "WEAVEN", panel: "MESH", promoted: 2, ids: &["mesh.convert", "file.save_mesh"] },
+    Section { tab: "LATTICE", panel: "CREATE", promoted: 3, ids: &["structure.tpms", "structure.truss", "structure.porous"] },
+    Section { tab: "LATTICE", panel: "MODIFY", promoted: 2, ids: &["structure.tune", "voxel.compute"] },
+    Section { tab: "LATTICE", panel: "INSPECT", promoted: 3, ids: &["inspect.measure", "inspect.section", "voxel.print"] },
+    Section { tab: "LATTICE", panel: "MESH", promoted: 2, ids: &["mesh.convert", "file.save_mesh"] },
 ];
 
 const LEGACY_SURFACE_CREATE: Section =
@@ -1200,6 +1242,7 @@ const LEGACY_RENDER_SECTIONS: &[Section] = &[
 /// Compact source labels for painted big buttons only. Menus, search and tooltips
 /// retain the engine label. Route these through `tr_label`, like other UI labels.
 pub const RIBBON_LABELS: &[(&str, &str)] = &[
+    ("gear.herringbone", "Herringbone"),
     ("render.batch", "All Shots"),
     ("render.cancel", "Cancel"),
     ("render.export", "Export Image"),
@@ -1271,6 +1314,8 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("form.prototype.make_symmetric", "Symmetric"),
     ("frame.rotate_member", "Rotate"),
     ("frame.trim", "Trim"),
+    ("gear.pair.create", "Join Shafts"),
+    ("gear.shaft.remove", "Unassign"),
     ("generator.insert", "Ordering Code"),
     ("inspect.accessibility", "Access"),
     ("inspect.center_of_mass", "Mass Center"),
@@ -1320,6 +1365,7 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("sketch.rectangle.two_point", "Rectangle"),
     ("solid.move", "Move / Copy"),
     ("solid.pattern.rectangular", "Pattern"),
+    ("structure.tune", "Modify"),
     ("surface.extrude", "Extrude"),
     ("surface.revolve", "Revolve"),
     ("surface.sweep", "Sweep"),
@@ -1327,6 +1373,8 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("timeline.dependents", "Dependents"),
     ("view.apply", "Restore View"),
     ("view.save", "Save View"),
+    ("voxel.compute", "Compute"),
+    ("voxel.print", "Print Check"),
 ];
 
 pub fn ribbon_button_label(command: &CommandSpec) -> &str {
@@ -1534,8 +1582,11 @@ pub struct SpecialtyTab {
     pub icon: &'static str,
 }
 
-pub const SPECIALTY_TABS: &[SpecialtyTab] =
-    &[SpecialtyTab { tab: "SHEET METAL", icon: "sheet" }, SpecialtyTab { tab: "WELDMENTS", icon: "frame_member" }];
+pub const SPECIALTY_TABS: &[SpecialtyTab] = &[
+    SpecialtyTab { tab: "SHEET METAL", icon: "sheet" },
+    SpecialtyTab { tab: "WELDMENTS", icon: "frame_member" },
+    SpecialtyTab { tab: "GEAR", icon: "gear" },
+];
 
 /// A tab's row in the toolbar menu: the icon of the command that leads the tab (Model › Create ›
 /// Extrude, Inspect › Measure, View › Views and so on).
@@ -1543,6 +1594,9 @@ pub fn tab_icon(tab: &str) -> &'static str {
     match tab {
         "MODEL" => "extrude",
         "SURFACE" => "surface_extrude",
+        "TEXTURE" => "emboss",
+        "WEAVEN" => "sweep",
+        "LATTICE" => "perforate",
         "ASSEMBLE" => "joint",
         "INSERT" => "import",
         "INSPECT" => "measure",
@@ -1587,14 +1641,42 @@ pub fn visible_tabs(app: &crate::SolveApp) -> Vec<&'static str> {
     if crate::render_workspace::active(app) {
         return Vec::new();
     }
-    if !app.toolbar_custom.tab_order.is_empty() {
-        return ordered_tabs(app, &app.toolbar_custom.tab_order);
+    let mut tabs = if app.toolbar_custom.tab_order.is_empty() {
+        let mut tabs: Vec<_> = TABS.iter().copied().filter(|tab| tab_turned_on(app, tab)).collect();
+        crate::environment::push_tabs(app, &mut tabs);
+        tabs.extend(SPECIALTY_TABS.iter().map(|o| o.tab).filter(|tab| tab_turned_on(app, tab)));
+        tabs
+    } else {
+        ordered_tabs(app, &app.toolbar_custom.tab_order)
+    };
+    // Old saved orders put Gear next to Model. Keep Machine Elements after contextual tabs too.
+    if let Some(index) = tabs.iter().position(|tab| *tab == "GEAR") {
+        tabs.remove(index);
+        tabs.push("GEAR");
     }
-    let mut tabs: Vec<_> = TABS.iter().copied().filter(|tab| tab_turned_on(app, tab)).collect();
-    // SKETCH kept shown goes right after MODEL, whether a sketch is open or not (#7904); an
-    // open environment's tab goes at the end.
-    crate::environment::push_tabs(app, &mut tabs);
-    tabs.extend(SPECIALTY_TABS.iter().map(|o| o.tab).filter(|tab| tab_turned_on(app, tab)));
+    // Filter the current document only. Older mixed designs keep the full ribbon.
+    use solidcraft_engine::doc::ModelingMode;
+    match app.session.doc.modeling_mode {
+        Some(ModelingMode::Voxel) => tabs.retain(|tab| {
+            matches!(
+                *tab,
+                "MODEL"
+                    | "SKETCH"
+                    | "TEXTURE"
+                    | "WEAVEN"
+                    | "LATTICE"
+                    | "ASSEMBLE"
+                    | ASSEMBLE_MODE_TAB
+                    | "INSERT"
+                    | "MASSGENERATOR"
+                    | "INSPECT"
+                    | "MANAGE"
+                    | "VIEW"
+            )
+        }),
+        Some(ModelingMode::Cad) => tabs.retain(|tab| !matches!(*tab, "WEAVEN" | "LATTICE")),
+        Some(ModelingMode::Hybrid) | None => {}
+    }
     tabs
 }
 
@@ -2323,8 +2405,9 @@ mod tests {
         type Slots = fn(&Tokens) -> [egui::Color32; 3];
         let main: Slots = |t| [t.accent, t.selected_ink, t.accent_soft];
         let render: Slots = |t| [t.render_fill, t.render_ink, t.render_soft];
-        let tabs: [(&str, Slots, Option<&str>); 18] = [
+        let tabs: [(&str, Slots, Option<&str>); 20] = [
             ("MODEL", main, None),
+            ("GEAR", main, None),
             ("SKETCH", |t| [t.sketch_accent, t.sketch_ink, t.sketch_soft], Some("sketch")),
             ("SURFACE", |t| [t.surface_fill, t.surface_ink, t.surface_soft], Some("surface")),
             ("MESH", |t| [t.mesh_fill, t.mesh_ink, t.mesh_soft], Some("mesh")),
@@ -2336,6 +2419,7 @@ mod tests {
             ("INSERT", main, None),
             ("INSPECT", main, None),
             ("ANNOTATE", main, None),
+            ("MASSGENERATOR", main, None),
             ("MANAGE", main, None),
             ("VIEW", main, None),
             ("RENDER", render, None),
@@ -2764,10 +2848,33 @@ mod tests {
     }
 
     #[test]
+    fn structure_tabs_open_the_shared_body_form() {
+        for (tab, id) in [
+            ("TEXTURE", "structure.texture"),
+            ("WEAVEN", "structure.network"),
+            ("LATTICE", "structure.tpms"),
+            ("LATTICE", "structure.truss"),
+            ("LATTICE", "structure.porous"),
+        ] {
+            let mut h = crate::scenario::Harness::new();
+            h.app.run("file.new", json!({"mode":"voxel"})).unwrap();
+            h.app.run("solid.box", json!({"length":6,"width":6,"height":6})).unwrap();
+            // The grid ribbon has different tab positions from the initial CAD frame.
+            h.frames(3);
+            h.step(&json!({"click":{"handle":format!("tab:{tab}")}})).unwrap();
+            h.frames(2);
+            h.step(&json!({"click":{"handle":format!("button:{id}")}})).unwrap();
+            assert_eq!(h.app.ui.tab, tab);
+            assert!(matches!(h.app.dialog.as_ref().map(|d|&d.kind),Some(crate::dialogs::Kind::Structure(c)) if c.id==id));
+        }
+    }
+
+    #[test]
     fn contextual_tabs_follow_the_active_body_and_allow_other_tabs() {
         let mut h = crate::scenario::Harness::new();
         let mut fresh = TABS.to_vec();
-        fresh.extend(["SHEET METAL", "WELDMENTS"]);
+        fresh.retain(|tab| !matches!(*tab, "WEAVEN" | "LATTICE"));
+        fresh.extend(["SHEET METAL", "WELDMENTS", "GEAR"]);
         assert_eq!(visible_tabs(&h.app), fresh, "SHEET METAL and WELDMENTS are reachable before any sheet body or member exists");
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
         assert_eq!(h.app.ui.tab, "SKETCH");
@@ -2936,15 +3043,53 @@ mod tests {
     }
 
     #[test]
+    fn machine_elements_keeps_old_preferences_and_opens_the_catalogue_in_assembly() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.toolbar_custom.tab_order = vec!["MODEL".into(), "GEAR".into(), "INSERT".into()];
+        assert_eq!(visible_tabs(&h.app).last(), Some(&"GEAR"));
+        set_tab_shown(&mut h.app, "GEAR", false);
+        assert!(!visible_tabs(&h.app).contains(&"GEAR"));
+        set_tab_shown(&mut h.app, "GEAR", true);
+        h.app.run("assemble.begin", json!({})).unwrap();
+        h.frames(3);
+        assert_eq!(visible_tabs(&h.app).last(), Some(&"GEAR"));
+        h.step(&json!({"click":{"handle":"tab:GEAR"}})).unwrap();
+        h.frames(2);
+        h.step(&json!({"click":{"handle":"button:parts.library"}})).unwrap();
+        h.frames(2);
+        assert!(h.app.parts_gallery.open);
+        assert_eq!(h.app.ui.tab, "GEAR");
+    }
+
+    #[test]
     fn specialty_tabs_show_by_default_and_stay_hidden_for_features() {
         let mut h = crate::scenario::Harness::new();
         h.frames(2);
-        assert_eq!(visible_tabs(&h.app), choosable_tabs().collect::<Vec<_>>());
+        // A new design is a CAD one, which has no use for the grid tabs.
+        let cad: Vec<_> = choosable_tabs().filter(|tab| !matches!(*tab, "WEAVEN" | "LATTICE")).collect();
+        assert_eq!(visible_tabs(&h.app), cad);
         h.step(&json!({"click":{"handle":"ribbon:add_tab"}})).unwrap();
         let rows: Vec<_> = crate::toolbar_custom::toolbar_items(&h.app).into_iter().filter(|i| i.id == "ui.toolbarTab").collect();
         assert_eq!(
             rows.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(),
-            ["Model", "Surface", "Assemble", "Insert", "Inspect", "Annotate", "Manage", "View", "Sheet Metal", "Weldments"]
+            [
+                "Model",
+                "Surface",
+                "Texture",
+                "Weaven",
+                "Lattice",
+                "Assemble",
+                "Insert",
+                "Inspect",
+                "Annotate",
+                "MassGenerator",
+                "Manage",
+                "View",
+                "Sheet Metal",
+                "Weldments",
+                "Machine Elements"
+            ]
         );
         assert!(rows.iter().all(|i| i.shortcut == "current"), "all existing tabs stay on by default");
         h.step(&json!({"click":{"handle":"ribbon:add_tab"}})).unwrap();
@@ -3013,7 +3158,7 @@ mod tests {
         h.call("ui.prefs", json!({"button":"defaults"}));
         h.call("ui.prefs", json!({"button":"ok"}));
         assert!(h.app.preferences.hidden_toolbar_tabs.is_empty());
-        assert_eq!(visible_tabs(&h.app), choosable_tabs().collect::<Vec<_>>(), "defaults restore Sheet Metal and Weldments too");
+        assert_eq!(visible_tabs(&h.app), cad, "defaults restore Sheet Metal and Weldments too");
     }
 
     /// Parameters and Configurations are on the design tabs they were on before the redesign, and a
@@ -3086,7 +3231,8 @@ mod tests {
         h.app.start("parameters.change");
         assert_eq!(h.app.ui.tab, "MANAGE");
         h.frames(2);
-        for tab in TABS {
+        // A CAD design leaves out the grid tabs.
+        for tab in TABS.iter().filter(|tab| !matches!(**tab, "WEAVEN" | "LATTICE")) {
             assert!(crate::scenario::handle_at(&format!("tab:{tab}")).is_some(), "{tab}");
         }
     }

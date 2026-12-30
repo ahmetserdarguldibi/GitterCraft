@@ -1,0 +1,29 @@
+{
+  "ar": {
+    "ui.voxel_mesh_button": "شبكة"
+  },
+  "de": {
+    "ui.voxel_mesh_button": "Netz"
+  },
+  "en": {
+    "ui.voxel_mesh_button": "Mesh"
+  },
+  "he": {
+    "ui.voxel_mesh_button": "רשת"
+  },
+  "ja": {
+    "ui.voxel_mesh_button": "メッシュ"
+  },
+  "ko": {
+    "ui.voxel_mesh_button": "메시"
+  },
+  "tr": {
+    "ui.voxel_mesh_button": "Mesh"
+  },
+  "vi": {
+    "ui.voxel_mesh_button": "Lưới"
+  },
+  "zh": {
+    "ui.voxel_mesh_button": "网格"
+  }
+}

@@ -609,6 +609,218 @@ when you make one. An arrow in the view shows which way the plane faces or the a
 The plane or axis stays the same feature, so you don't need to fix what is built on it one by
 one. From a script, give `reverse: true` to any `construct.plane.*` or `construct.axis.*` command.
 
+## CAD, Voxel/Grid and Hybrid designs
+
+Choose **CAD**, **Voxel/Grid** or **Hybrid** on the start page or after **File → New**.
+Each tab keeps its mode. Files without this setting retain their earlier
+mixed workflow. CAD designs disable the structure commands.
+
+In **Hybrid**, draw or import a CAD solid and create a lattice in the same
+design. A box or extrusion stays an exact CAD body. Create a structure with
+its own dimensions or select a whole CAD solid to use its shape as the
+boundary of a new grid. Hide the original solid to see the lattice inside.
+Further structure layers on a grid modify that grid.
+
+**Combine** uses exact geometry when both operands are CAD solids. When
+any operand is a grid, Join, Cut and Intersect create a separate voxel body
+and keep all inputs. Position the bodies first. Clearance offsets and
+placement constraints in Combine are available for CAD operations only.
+Use the browser to hide the inputs before inspecting the result. Select
+only the desired bodies for export to avoid overlapping copies.
+
+Save the native design to retain the sources, feature history and grid
+spacing. Editing a source rebuilds the derived result. A finer spacing
+can preserve more detail in the result. The original CAD dimensions do
+not depend on that spacing. A mesh inserted from another file carries its
+surface triangles. Closed meshes are sampled for grid operations at the
+current design's spacing, so keep the original file for its generation history.
+
+In **Voxel/Grid**, choose a point, edge, face or body in the selection strip.
+Click several items of that kind to select them together. Click a selected
+item again to remove it, or click empty space to clear the selection.
+Switching to another kind clears the previous single-kind selection.
+The grid uses connected surface patches, crease lines and their endpoints.
+Changing the mesh spacing can change those patches and corners.
+
+**Voxel/Grid** opens with the **Mesh** button below the view cube. Hover over
+the icon to see the current setting. Auto starts at 0.5 mm and refines structures according to pitch,
+wall thickness and other feature dimensions. To work faster, choose
+**Coarse** (1 mm). **Medium** uses 0.5 mm and **Fine** uses 0.1 mm.
+**Manual** accepts a positive millimetre value with a decimal point or comma.
+The interval limits the distance between samples. A finer sampling limit
+on an individual layer still applies.
+
+Apply the change to rebuild the history in the current tab. Undo restores
+the previous resolution. A coarse grid may miss thin details. Before
+exporting, choose Fine or Manual, inspect the rebuilt geometry and then
+export. Halving the step can multiply the sample count by eight. Slabs
+reduce temporary storage while the grid, history and final surface remain
+in memory. For command access, pass a number to `voxel.spacing` or use
+`{"spacing": null}` to restore Auto.
+
+Primitives, extrusions, Revolve, Loft, Sweep and Pipe evaluate the volume
+from parameters and sketch profiles. Loft interpolates section distances.
+Sweep follows the sketch path with perpendicular sections. Guide rails,
+selected CAD edge paths and some face-based end conditions are unavailable.
+Combine uses retained grids. Mirror and Pattern take local bodies.
+On a supported desktop GPU, sufficiently large slabs use compute shaders
+for simple primitives, grid sampling, Boolean combinations and basic Gyroid,
+Schwarz P and Schwarz Diamond layers. Other operations use the CPU. If the
+device cannot process a slab, the CPU reevaluates it.
+
+Shell supports a closed inward wall at least two grid intervals thick.
+Fillet and Chamfer affect the entire body. Select the body and enter a
+size of at least two grid intervals. Fillet uses a ball. Chamfer uses
+an octahedron aligned with the grid, so the bevel depends on orientation.
+Both can remove ribs narrower than the tool. Check narrow openings and
+fine features before fabrication.
+
+**Home → Export → NRRD** writes a single scalar grid. With several bodies,
+use the command to select one. Samples are X-fastest little-endian floats.
+Positive values mark material. Values are clipped near the surface.
+**Dual Contouring (STL)** fits a vertex in each intersected cell of the
+selected grid. The writer checks closure and triangle area at STL precision.
+If the grid has ambiguous topology, refine the spacing or use standard STL.
+
+~~~json
+{"command":"file.new","params":{"mode":"voxel"}}
+{"command":"solid.box","params":{"body_name":"Core","length":12,"width":12,"height":12}}
+{"command":"structure.tpms","params":{"body":"Core","pattern":"Gyroid","pitch":4,"thickness":0.8}}
+{"command":"voxel.spacing","params":{"spacing":0.25}}
+{"command":"voxel.inspect","params":{"body":"Core","point":[6,6,6]}}
+{"command":"file.export","params":{"path":"core.nrrd","bodies":["Core"]}}
+{"command":"file.export","params":{"format":"dual-stl","path":"core.stl","bodies":["Core"]}}
+~~~
+
+Inspection reports the occupied fraction of interior sample sites and
+the X, Y and Z material chords through an interior point. These local
+measurements do not certify minimum wall thickness or printability.
+
+## Texture, Weaven and Lattice
+
+Choose **Voxel/Grid** on the start page. **Lattice** opens first if visible.
+Select **TPMS**, **Truss**, **Porous** or **Weave** there. The **Weaven**
+tab also opens **Weave**. In an empty design, enter the length, width and
+height directly in the tool. Confirming creates the grid volume and its
+editable structure layer together. No CAD body or sketch is required.
+
+For a different envelope, first make a grid body under **Model** and
+select it in the structure tool. For a sandwich, limit a volume layer to the middle
+of the stock, for example from 10% to 90%. Unselected material remains at
+both ends. Suppressing the layer restores the original stock.
+
+For example, make a 12 mm cube. In **Lattice → Truss** pick the body, choose
+**BCC**, set the pitch to 4 mm, thickness to 1 mm and the end to 50%. Leave
+the direction at Z. In **Lattice → TPMS**, pick the same body from the browser,
+choose **Gyroid** and set the start to 50%. The two regions share the original
+solid's coordinate frame. The last volume operation wins where intervals overlap.
+To grade a region, choose a second pattern under **Morph to** or enter the
+percentage change in thickness. **Outer skin** retains material near the walls.
+
+- In **Texture → Relief**, select a body to cover all sides or pick one
+  surface to limit the pattern to that face. On a grid, the connected
+  surface depends on the stock resolution. The pattern can change direction
+  where the projection switches between coordinate planes.
+  Choose **Raise** or **Engrave** and a pattern, equation or inserted image.
+  **Settings → Auto** fits about five repeats along the longest dimension
+  and sets the relief depth, full range and sampling. Switch back to **Manual**
+  before applying to recover your entries. Hover over a label for help.
+  The feature stores an image as a 64 × 64 grayscale tile. White gives
+  full relief. Appearance and Decal change only the look.
+- **Weaven → Weave** uses the selected solid as the boundary. **Volume**
+  repeats woven plies along the chosen axis, with optional spacing and skin.
+  **Surface** leaves the core empty and builds the specified number of plies
+  inward from the boundary. The projection can change at seams on curved faces.
+  **Overlay** keeps the body and adds strands on a face or in a direction.
+  A stand-off may leave separate strands.
+- For a Weave overlay on a grid, pick the body in the browser and
+  choose a direction. X, Y and Z project onto
+  the YZ, ZX and XY planes. Surface intervals follow the first coordinate of
+  that plane. Radial wraps around Z and uses height for the interval.
+
+### Gitterburg material settings
+
+- **TPMS** and **Truss** offer **Control → Material (%)** on Voxel/Grid.
+  Enter 30 for a target of 30% of the samples inside the stock. Leave
+  **End %** at zero for a constant threshold, or enter a second target.
+  The generator sizes the material before adding skin and junctions.
+  Check the exported volume after refining the grid. Thin sheets and
+  struts can occupy a different fraction of the triangle mesh.
+- For reinforced trusses, choose a junction shape and set its diameter.
+  **None** and diameter zero both turn reinforcement off.
+- For a seeded **Porous** field, select **Gitterburg**. The solver grid
+  sets the field resolution independently of the final mesh spacing.
+  For Gaussian Random Field, try grid 24, seed 42, 100 σ equal to 150
+  and threshold 0. For a different arrangement, change the seed.
+- In **Weaven → Weave**, select **Gitterburg (%)** for crossings
+  controlled by cell pitch. Try Cylinder, Twill, 12 columns, 6 rows and
+  9% lift. The editable network also supports **Density mode** and
+  **Density band** adjustments. Open a saved version 5 .ald.json project
+  to transfer its supported features into a new design. Review import
+  warnings and save the new design as .sc.
+
+**TPMS** evaluates a periodic field at the requested level. **Sheet** puts
+material on both sides of that level. **Positive** fills the higher side
+and **Negative** the lower side. Single phases disable thickness grading
+and morphing. In Sheet and Weave, the gradient is the percentage change
+from the start to the end. Choose Linear for a constant rate, Smooth for
+zero slope at both ends or Quadratic for a slow start.
+
+**Wire thickness** sets the outside diameter or height. For rectangular
+and elliptical wires enter **Wire width** separately. Zero keeps the
+original proportions. Leave **Wall** at zero for solid wire or enter
+a wall thinner than half the smallest graded outside dimension. **Grid
+step** is an upper limit on sampling spacing. Zero selects automatic
+sampling. Smaller steps can exhaust the sampling budget. Explicit units
+such as `4.25 um` and `0.75 um` work independently of the design unit.
+
+### Sampling and surface quality
+
+The implicit kernel evaluates material in the original solid. In thickness mode, TPMS sheets
+use local projections onto the selected level to estimate the distance to
+the middle surface. The estimate is least reliable near critical points
+where the gradient vanishes. For woven wires, each rising or falling span
+has a curved centreline. The wire section follows the local normal of the
+span. At a crossover, check the clearance between wires before printing.
+Changing the pitch or wire size can join wires or separate them.
+
+Automatic sampling aims for at least 28 intervals per period and five
+across the smallest sheet or wire dimension when the resolution budget
+allows. The step is uniform within each axis. Smaller manual steps can
+increase generation time and the number of STEP faces. Adjacent grid
+cells share the same edge intersections, refined against the combined
+field. This also applies to graded and mixed layers. A curved CAD boundary
+is still sampled. Check narrow openings and thin walls after changing
+the grid step. A rebuilt design can differ from an earlier mesh even
+when the saved parameters are unchanged.
+
+Save the design to retain editable operations. Use STL or 3MF for the mesh.
+The standard CAD STEP writer skips mesh bodies. For a mesh, open
+**File → Export → STEP options** and choose a representation. Each of the
+three mesh options exports mesh bodies only and reports skipped CAD solids.
+
+- **Tessellated STEP** uses AP242 triangles. Use this for large meshes or
+  open surfaces when the receiving application supports tessellation.
+- **Faceted B-Rep STEP** writes closed shells with shared polygon vertices.
+  The limit is one million input triangles.
+- **Smooth NURBS STEP** fits one trimmed bicubic rational spline per
+  triangle, using shared cubic boundary curves. The tolerance (default
+  0.01 mm) limits the displacement from the sampled triangles. It excludes
+  sampling error relative to the implicit field. Adjacent surfaces meet
+  along their boundaries but tangent continuity is not guaranteed. Files
+  grow quickly. Try a single cell first. The limit is 150,000 triangles.
+
+The B-rep options require consistently oriented closed shells. Separate
+outward shells become separate solids. Inward cavity shells are refused.
+The exporter does not check for self-intersection. For automation use
+`file.export_step` with `mesh_mode` set to `tessellated`, `faceted` or
+`smooth`. Only `smooth` accepts `tolerance`, for example `"5 um"`.
+
+These sampled structures approximate thickness and shape. Inspect
+thin walls, holes, connections and section cuts before manufacturing. For
+large models, increase the pitch and thickness or split the body into regions
+before applying a structure.
+
 ## Cell Grid
 
 `solid.cell_grid` fills the closed profiles of a sketch with cells and cuts them out of the bodies

@@ -113,6 +113,7 @@ const OPEN_WINDOWS: &[OpenWindow] = &[
         close: |app| app.design_properties = None,
     },
     OpenWindow { commands: &["sketch.inspect"], open: |app| app.sketch_report.is_some(), close: |app| app.sketch_report = None },
+    OpenWindow { commands: &["mass.setup"], open: |app| app.mass_generator.is_some(), close: |app| app.mass_generator = None },
     OpenWindow { commands: &["document.inspect"], open: |app| app.design_report.is_some(), close: |app| app.design_report = None },
     OpenWindow { commands: &["view.parts_library"], open: |app| app.preferences.library_open, close: |app| app.preferences.library_open = false },
     OpenWindow {
@@ -689,7 +690,7 @@ impl FileAction {
             return;
         }
         match self {
-            Self::New => crate::documents::new_design(app),
+            Self::New => app.home.choose_mode(),
             Self::NewDrawing => new_drawing(app),
             Self::NewPart => crate::new_linked::new_part(app),
             Self::NewAssembly => crate::new_linked::new_assembly(app),
@@ -834,7 +835,7 @@ pub(crate) fn file_rows(app: &SolveApp) -> Vec<crate::ui_kit::Item> {
     ));
     let mut cad = vec![row("file.export_step", tr!(app, "file_menu.step"), &key("file.export_step"), "export", shown)];
     // Keep STEP and its shortcut going straight to Save, even when the design has face groups.
-    if app.session.named_face_selections().next().is_some() {
+    if app.session.named_face_selections().next().is_some() || app.session.model.state().bodies.iter().any(|b| b.body.is_mesh()) {
         cad.push(row("export_step_options", tr!(app, "file_menu.step_options"), "", "export", FileAction::Export("step").enabled(app)));
     }
     cad.push(row("export_iges", tr!(app, "file_menu.iges"), "", "export", shown));
@@ -1027,7 +1028,10 @@ pub(crate) fn run_file_row(app: &mut SolveApp, id: &str) {
             if app.dialog.is_some() {
                 crate::dialogs::cancel(app);
             }
-            app.dialog = Some(crate::dialogs::Dialog::new(crate::dialogs::Kind::StepExport { named_selections: false }, Vec::new()));
+            app.dialog = Some(crate::dialogs::Dialog::new(
+                crate::dialogs::Kind::StepExport { named_selections: false, mesh_mode: 0, tolerance: "0.01 mm".into() },
+                Vec::new(),
+            ));
         }
         "export_iges" => FileAction::Export("igs").run(app),
         "export_glb" => FileAction::Export("glb").run(app),
@@ -1242,6 +1246,7 @@ pub(crate) fn download_design(app: &mut SolveApp) {
 pub(crate) fn export(app: &mut SolveApp, ext: &str) {
     match ext {
         // MJCF is saved as the usual `.xml`, which alone does not name the format.
+        "dual-stl" => export_as(app, "stl", Some("dual-stl")),
         "mjcf" => export_as(app, "xml", Some("mjcf")),
         // SDF asks whether gravity pulls on the links first, then for the model's folder
         // (`dialogs_sdf`). The model is the assembly as a simulator moves it: a link per placement
@@ -1301,7 +1306,20 @@ fn export_filename(app: &SolveApp, ext: &str) -> String {
 
 /// Only SolidCraft's STEP writer supports named faces. Leave the user's usual writer
 /// and assembly structure alone when the box is clear.
-pub(crate) fn export_step(app: &mut SolveApp, named_selections: bool) {
+pub(crate) fn export_step(app: &mut SolveApp, named_selections: bool, mesh_mode: usize, tolerance: &str) {
+    if let Some(mode) = ["tessellated", "faceted", "smooth"].get(mesh_mode.wrapping_sub(1)).copied() {
+        let name = export_filename(app, "step");
+        let mut params = json!({"mesh_mode":mode});
+        if mode == "smooth" {
+            params["tolerance"] = json!(tolerance);
+        }
+        app.pick_save(&name, &["step"], move |app, path| {
+            if let Some(path) = path {
+                crate::file_load::export_command(app, &path, "file.export_step", params, true);
+            }
+        });
+        return;
+    }
     if !named_selections {
         return export_as(app, "step", None);
     }
@@ -1325,6 +1343,19 @@ fn export_as(app: &mut SolveApp, ext: &str, format: Option<&str>) {
         let mut params = json!({"path": path});
         if let Some(format) = &format {
             params["format"] = json!(format);
+        }
+        if [".vtu", ".vtp", ".ply"].iter().any(|ext| path.to_ascii_lowercase().ends_with(ext)) {
+            use crate::selection::SelectionExt as _;
+            let bodies = app.session.selection.body_names();
+            if !bodies.is_empty() {
+                params["bodies"] = json!(bodies);
+            }
+            crate::file_load::export(app, &path, params, true);
+            return;
+        }
+        if path.to_ascii_lowercase().ends_with(".nrrd") || format.as_deref() == Some("dual-stl") {
+            crate::file_load::export(app, &path, params, true);
+            return;
         }
         with_export_writer(app, format.as_deref().unwrap_or(&path), &mut params);
         // GLB only, and not read for the other formats.
@@ -1469,6 +1500,9 @@ pub(crate) fn tab_title(app: &SolveApp, tab: &str) -> String {
 
 /// Ribbon headings use the translated labels, with normal word casing instead of registry caps.
 pub(crate) fn ribbon_label(app: &SolveApp, label: &str) -> String {
+    if label == "MASSGENERATOR" {
+        return "MassGenerator".into();
+    }
     let label = crate::workspace::word_cased(app.tr_label(crate::workspace::tab_label(label)));
     // Partial catalogs may already translate the word-cased name (for example "Model").
     app.tr_label(&label).to_string()
@@ -1719,7 +1753,55 @@ pub fn toolbar(app: &mut SolveApp, ui: &mut egui::Ui) {
     if folded && (app.ui.ribbon_open || tab_click.is_some()) {
         app.ui.ribbon_open = true;
         open_ribbon(app, ui, available, chrome.response.rect);
+    } else {
+        selection_strip(app, ui, chrome.response.rect);
     }
+}
+
+fn selection_strip(app: &mut SolveApp, ui: &egui::Ui, ribbon: Rect) {
+    use crate::modules::view_navigation::{canvas_caps, own_pick};
+    use crate::select_other::AreaFilter;
+
+    if own_pick(app) || !canvas_caps(app).pick {
+        return;
+    }
+    const SIDE: f32 = 25.0;
+    let choices = [
+        ("point", "ui.point", AreaFilter::Vertices),
+        ("line", "ui.line", AreaFilter::Edges),
+        ("surface", "ui.area_filter_faces", AreaFilter::Faces),
+        ("body", "ui.area_filter_bodies", AreaFilter::Bodies),
+    ];
+    let t = Tokens::get();
+    let size = vec2(SIDE * choices.len() as f32, SIDE);
+    let origin = pos2(ribbon.center().x - size.x / 2.0, ribbon.bottom() + t.space_4);
+    let host = Container::for_layout(app.ui.layout, Surface::ViewportStatus);
+    host.area(ui.scope_id().with("selection_strip")).fixed_pos(origin).default_size(size).movable(false).show(ui.ctx(), |ui| {
+        let row = ui.allocate_space(size).1;
+        ui.painter().rect_filled(row, t.control_radius, t.toolbar);
+        for (i, (icon, label, preset)) in choices.into_iter().enumerate() {
+            let rect = Rect::from_min_size(row.min + vec2(i as f32 * SIDE, 0.0), egui::Vec2::splat(SIDE));
+            let active = preset.active(app);
+            if active {
+                ui.painter().rect_filled(rect, t.control_radius, t.selected_bg);
+            }
+            let label = app.tr_by_id(label);
+            let glyph = if preset == AreaFilter::Faces { "select_faces_edges" } else { icon };
+            let response = ui_kit::icon_button_at(ui, rect, glyph, label);
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), active, label));
+            if active {
+                ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(2.0, t.accent));
+            }
+            crate::scenario::publish_target(&format!("selection_strip:{icon}"), rect);
+            if response.clicked() {
+                if !active {
+                    preset.apply(app);
+                } else if AreaFilter::grid_selection(app).is_none() {
+                    AreaFilter::All.apply(app);
+                }
+            }
+        }
+    });
 }
 
 /// The folded ribbon's tab, clicked: its panels open over the view, as the whole ribbon would
@@ -3763,7 +3845,7 @@ fn shortcuts_focused(app: &mut SolveApp, ctx: &egui::Context) {
                     crate::keymap::press(app, &crate::keymap::key_name(k, mods), repeat);
                 }
                 // Not with Alt: Ctrl+Alt+N, also AltGr+N on Windows (#23867), goes to the keymap.
-                Key::N if !mods.alt => crate::documents::new_design(app),
+                Key::N if !mods.alt => app.home.choose_mode(),
                 Key::Comma if !mods.alt => crate::prefs::open_at(app, 0),
                 Key::O if !mods.alt => app.pick_open_file(),
                 // Select All's key (Ctrl+A by default) works on the drawing's sheet, and Print's
@@ -4386,6 +4468,32 @@ mod header_report_tests {
     }
 
     #[test]
+    fn structure_mesh_step_options_without_named_faces() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.run("file.new", json!({"name":"Gyroid","mode":"voxel"})).unwrap();
+        h.app.run("solid.box", json!({"length":1.6,"width":1.6,"height":1.6,"body_name":"Core"})).unwrap();
+        h.app.run("structure.tpms", json!({"body":"Core","pattern":"Gyroid","pitch":4,"thickness":0.7})).unwrap();
+        fn has_options(rows: &[crate::ui_kit::Item]) -> bool {
+            rows.iter().any(|r| r.id == "export_step_options" || has_options(&r.children))
+        }
+        assert!(has_options(&file_rows(&h.app)));
+        run_file_row(&mut h.app, "export_step_options");
+        let Some(crate::dialogs::Kind::StepExport { mesh_mode, tolerance, .. }) = h.app.dialog.as_mut().map(|d| &mut d.kind) else {
+            panic!("missing STEP options")
+        };
+        *mesh_mode = 3;
+        *tolerance = "5 um".into();
+        h.frames(3);
+        assert!(crate::scenario::handle_at("dialog:step:named_selections").is_none());
+        h.step(&json!({"click":{"handle":"dialog:ok"}})).unwrap();
+        h.frames(3);
+        h.settle();
+        let step = std::fs::read_to_string(h.dir.join("Gyroid.step")).unwrap();
+        assert!(step.contains("RATIONAL_B_SPLINE_SURFACE("));
+    }
+
+    #[test]
     fn step_export_offers_saved_face_names_only_when_available() {
         fn options_enabled(rows: &[crate::ui_kit::Item]) -> Option<bool> {
             rows.iter().find_map(|row| if row.id == "export_step_options" { Some(row.enabled) } else { options_enabled(&row.children) })
@@ -4416,7 +4524,7 @@ mod header_report_tests {
             h.call("ui.resize", json!({"width":width,"height":height}));
             run_file_row(&mut h.app, "export_step_options");
             h.frames(3);
-            assert!(matches!(h.app.dialog.as_ref().map(|d| &d.kind), Some(crate::dialogs::Kind::StepExport { named_selections: false })));
+            assert!(matches!(h.app.dialog.as_ref().map(|d| &d.kind), Some(crate::dialogs::Kind::StepExport { named_selections: false, .. })));
             assert!(crate::scenario::handle_at("dialog:step:named_selections").is_some());
             if checked {
                 h.step(&json!({"click":{"handle":"dialog:step:named_selections"}})).unwrap();

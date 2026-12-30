@@ -1,0 +1,86 @@
+{
+  "ar": {
+    "cmd.voxel.inspect": "فحص الشبكة",
+    "cmd.voxel.spacing": "تباعد الشبكة",
+    "home.cad": "CAD",
+    "home.cad_hint": "مجسمات وأسطح دقيقة",
+    "home.grid_hint": "يحافظ التباعد الأصغر على تفاصيل أدق ويستهلك ذاكرة أكبر.",
+    "home.model_question": "ما الذي تريد نمذجته؟",
+    "home.voxel": "Voxel/Grid",
+    "home.voxel_hint": "مجسمات شبكية وهياكل TPMS ومنسوجات وشبكات",
+    "ui.grid_chamfer": "شطف الجسم بالكامل",
+    "ui.grid_fillet": "تدوير الجسم بالكامل"
+  },
+  "en": {
+    "cmd.voxel.inspect": "Inspect Grid",
+    "cmd.voxel.spacing": "Grid Spacing",
+    "home.cad": "CAD",
+    "home.cad_hint": "Precise solids and surfaces",
+    "home.grid_hint": "Smaller intervals preserve finer details and use more memory.",
+    "home.model_question": "What would you like to model?",
+    "home.voxel": "Voxel/Grid",
+    "home.voxel_hint": "Grid solids, TPMS, weaves and lattices",
+    "ui.grid_chamfer": "Chamfer Entire Grid Body",
+    "ui.grid_fillet": "Fillet Entire Grid Body"
+  },
+  "he": {
+    "cmd.voxel.inspect": "בדיקת רשת",
+    "cmd.voxel.spacing": "מרווח רשת",
+    "home.cad": "CAD",
+    "home.cad_hint": "גופים ומשטחים מדויקים",
+    "home.grid_hint": "מרווח קטן יותר משמר פרטים עדינים יותר וצורך יותר זיכרון.",
+    "home.model_question": "איזה מודל ברצונך ליצור?",
+    "home.voxel": "Voxel/Grid",
+    "home.voxel_hint": "גופי ווקסלים, TPMS, אריגים וסריגים",
+    "ui.grid_chamfer": "קיטום גוף הרשת כולו",
+    "ui.grid_fillet": "עיגול גוף הרשת כולו"
+  },
+  "ja": {
+    "cmd.voxel.inspect": "グリッドを検査",
+    "cmd.voxel.spacing": "グリッド間隔",
+    "home.cad": "CAD",
+    "home.cad_hint": "精密なソリッドとサーフェス",
+    "home.grid_hint": "間隔を小さくすると細部を再現できますが、より多くのメモリを使用します。",
+    "home.model_question": "何をモデリングしますか？",
+    "home.voxel": "Voxel/Grid",
+    "home.voxel_hint": "ボクセル、TPMS、織り構造、格子構造",
+    "ui.grid_chamfer": "グリッドボディ全体の面取り",
+    "ui.grid_fillet": "グリッドボディ全体のフィレット"
+  },
+  "tr": {
+    "cmd.voxel.inspect": "Izgarayı incele",
+    "cmd.voxel.spacing": "Izgara aralığı",
+    "home.cad": "CAD",
+    "home.cad_hint": "Hassas katılar ve yüzeyler",
+    "home.grid_hint": "Küçük aralıklar daha fazla ayrıntı ve bellek gerektirir.",
+    "home.model_question": "Ne modellemek istiyorsunuz?",
+    "home.voxel": "Voxel/Grid",
+    "home.voxel_hint": "Izgara, TPMS, örgü ve kafes yapılar",
+    "ui.grid_chamfer": "Tüm Grid Gövdesine Pah Kır",
+    "ui.grid_fillet": "Tüm Grid Gövdesini Yuvarla"
+  },
+  "vi": {
+    "cmd.voxel.inspect": "Kiểm tra lưới",
+    "cmd.voxel.spacing": "Khoảng cách lưới",
+    "home.cad": "CAD",
+    "home.cad_hint": "Khối đặc và bề mặt chính xác",
+    "home.grid_hint": "Khoảng cách nhỏ hơn giữ được nhiều chi tiết hơn và cần nhiều bộ nhớ hơn.",
+    "home.model_question": "Bạn muốn tạo mô hình gì?",
+    "home.voxel": "Voxel/Grid",
+    "home.voxel_hint": "Khối voxel, TPMS, cấu trúc dệt và mạng tinh thể",
+    "ui.grid_chamfer": "Vát toàn bộ khối lưới",
+    "ui.grid_fillet": "Bo tròn toàn bộ khối lưới"
+  },
+  "zh": {
+    "cmd.voxel.inspect": "检查网格",
+    "cmd.voxel.spacing": "网格间距",
+    "home.cad": "CAD",
+    "home.cad_hint": "精确实体与曲面",
+    "home.grid_hint": "间距越小，细节越丰富，内存占用也越高。",
+    "home.model_question": "您想创建什么模型？",
+    "home.voxel": "Voxel/Grid",
+    "home.voxel_hint": "体素实体、TPMS、编织和晶格结构",
+    "ui.grid_chamfer": "对整个网格实体倒角",
+    "ui.grid_fillet": "对整个网格实体倒圆角"
+  }
+}

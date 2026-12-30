@@ -7,9 +7,12 @@ use crate::schema::{ParamCheck, input_schema_for, output_schema_for};
 
 #[test]
 fn schemas_and_the_key_check_agree() {
-    assert_keys(input_schema_for::<NewDesignParams>(), &["name", "new_tab"]);
+    assert_keys(input_schema_for::<NewDesignParams>(), &["mode", "name", "new_tab", "voxel_spacing"]);
     let issues = |p: Value| crate::schema::issues("file.new", &p).into_iter().map(|i| i.message).collect::<Vec<_>>();
     assert!(issues(json!({})).is_empty());
+    assert!(issues(json!({"mode": "voxel"})).is_empty());
+    assert!(issues(json!({"mode": "voxel", "voxel_spacing": 0.075})).is_empty());
+    assert_eq!(issues(json!({"voxel_spacing": "fine"})).len(), 1);
     assert!(issues(json!({"name": "Gearbox"})).is_empty());
     assert!(issues(json!({"name": "Gearbox", "new_tab": true})).is_empty());
     assert_eq!(issues(json!({"nmae": "Gearbox"})).len(), 1);

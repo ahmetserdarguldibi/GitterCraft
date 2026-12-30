@@ -21,7 +21,7 @@ use solidcraft_viewport::Camera;
 use crate::SolveApp;
 use crate::prefs::{OrbitAround, model_point_under, pivot_under};
 use crate::space_mouse::Motion;
-use crate::viewport::{Hit, NavMode, axis_rect, boxes_in_view, nearest_quarter_turn, pick, pick_cached, projection};
+use crate::viewport::{Hit, NavMode, boxes_in_view, nearest_quarter_turn, pick, pick_cached, projection};
 
 #[cfg(test)]
 #[path = "navigation_motion_tests.rs"]
@@ -1047,11 +1047,13 @@ fn handle_input(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect, resp: &egui::
     // The right button belongs to the marking menu while it is open.
     let secondary_down = secondary_raw && app.viewport.context_menu.is_none();
     // The axis view handles its own clicks; the model underneath must not see them.
-    let axes = if caps.orbit { axis_rect(app, input_rect) } else { Rect::NOTHING };
+    let axes = if caps.orbit { crate::viewport::navigator_bounds(app, input_rect) } else { Rect::NOTHING };
     // So is the View angles readout under it (#6032).
     let readout = crate::view_angles::readout_rect(ui.ctx(), input_rect).filter(|_| caps.orbit && app.preferences.show_view_angles);
     let nav_bar = app.viewport.layout.as_ref().filter(|layout| layout.viewport == input_rect).map_or(Rect::NOTHING, |layout| layout.navigation);
-    let on_control = |p| axes.contains(p) || nav_bar.contains(p) || readout.is_some_and(|r| r.contains(p));
+    let grid_button = crate::grid_button::rect(app);
+    let on_control =
+        |p| axes.contains(p) || nav_bar.contains(p) || readout.is_some_and(|r| r.contains(p)) || grid_button.is_some_and(|r| r.contains(p));
     // Floating windows and menus own input over the model, including wheel navigation. egui's
     // hit test also counts the model as under the pointer a few points past its own edge and
     // inside a window's or a list's edge (#678), so the pointer must be in the viewport too,
@@ -7722,7 +7724,7 @@ mod tests {
         let mut events = pointer(300.0, 300.0, Some(true));
         events.push(finger(1, Start, 300.0, 300.0));
         touchscreen_frame(&mut app, &ctx, events, &mut time, true);
-        let axes = super::axis_rect(&app, app.viewport.rect.unwrap()).center();
+        let axes = crate::viewport::axis_rect(&app, app.viewport.rect.unwrap()).center();
         touchscreen_frame(&mut app, &ctx, vec![finger(2, Start, axes.x, axes.y)], &mut time, true);
         assert!(!app.viewport.touch.owned);
         let mut events = pointer(350.0, 330.0, None);

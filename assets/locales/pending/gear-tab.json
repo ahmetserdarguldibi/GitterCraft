@@ -1,0 +1,92 @@
+{
+  "ar": {
+    "cmd.gear_helical": "ترس حلزوني",
+    "cmd.gear_herringbone": "ترس رأس السهم",
+    "cmd.gear_ring": "ترس حلقي",
+    "cmd.gear_spur": "ترس مستقيم",
+    "help.gear.helical": "يدرج ترسًا بأسنان مائلة تتعشق تدريجيًا فيعمل بهدوء أكبر. يفتح النموذج بزاوية حلزون 20°؛ حدد المقياس وعدد الأسنان والعرض ثم انقر موافق.",
+    "help.gear.herringbone": "يدرج ترسًا من نصفين حلزونيين متعاكسين تتلاشى قواهما الجانبية. يفتح النموذج بزاوية حلزون 20°؛ حدد المقياس وعدد الأسنان والعرض ثم انقر موافق.",
+    "help.gear.ring": "يدرج حلقة أسنانها إلى الداخل كالتي تحيط بالتروس الكوكبية. يفتح النموذج بعدد 40 سنًا؛ حدد المقياس وعدد الأسنان والعرض وسماكة الحلقة ثم انقر موافق.",
+    "help.gear.spur": "يدرج ترسًا بأسنان مستقيمة للأعمدة المتوازية. يفتح النموذج بمقياس 2 و20 سنًا؛ حدد الحجم والعرض وثقب المحور إن لزم ثم انقر موافق."
+  },
+  "de": {
+    "cmd.gear_helical": "Schrägzahnrad",
+    "cmd.gear_herringbone": "Pfeilzahnrad",
+    "cmd.gear_ring": "Hohlrad",
+    "cmd.gear_spur": "Geradzahnrad",
+    "help.gear.helical": "Fügt ein Zahnrad mit schrägen Zähnen ein, die allmählich eingreifen und leiser laufen. Das Formular startet mit 20° Schrägungswinkel; stellen Sie Modul, Zähnezahl und Breite ein und klicken Sie auf OK.",
+    "help.gear.herringbone": "Fügt ein Zahnrad aus zwei gespiegelten schrägen Hälften ein, deren Axialkräfte sich aufheben. Das Formular startet mit 20° Schrägungswinkel; stellen Sie Modul, Zähnezahl und Breite ein und klicken Sie auf OK.",
+    "help.gear.ring": "Fügt einen Ring mit nach innen gerichteten Zähnen ein, wie er Planetenräder umgibt. Das Formular startet mit 40 Zähnen; stellen Sie Modul, Zähnezahl, Breite und Kranzdicke ein und klicken Sie auf OK.",
+    "help.gear.spur": "Fügt ein Zahnrad mit geraden Zähnen für parallele Wellen ein. Das Formular startet mit Modul 2 und 20 Zähnen; stellen Sie Größe, Breite und bei Bedarf eine Wellenbohrung ein und klicken Sie auf OK."
+  },
+  "en": {
+    "cmd.gear_helical": "Helical Gear",
+    "cmd.gear_herringbone": "Herringbone Gear",
+    "cmd.gear_ring": "Ring Gear",
+    "cmd.gear_spur": "Spur Gear",
+    "help.gear.helical": "Inserts a gear whose teeth run at an angle, so they engage gradually and run more quietly. The form opens with a 20° helix angle; set the module, tooth count and width, then click OK.",
+    "help.gear.herringbone": "Inserts a gear with two mirrored helical halves, whose side thrusts cancel out. The form opens with a 20° helix angle; set the module, tooth count and width, then click OK.",
+    "help.gear.ring": "Inserts a ring with its teeth facing inward, as used around planetary gears. The form opens with 40 teeth; set the module, tooth count, width and ring thickness, then click OK.",
+    "help.gear.spur": "Inserts a gear with straight teeth, for parallel shafts. The form opens with module 2 and 20 teeth; set the size, width and an axle hole if you need one, then click OK."
+  },
+  "he": {
+    "cmd.gear_helical": "גלגל שיניים לוליני",
+    "cmd.gear_herringbone": "גלגל שיניים דו־לוליני",
+    "cmd.gear_ring": "גלגל שיניים טבעתי",
+    "cmd.gear_spur": "גלגל שיניים ישר",
+    "help.gear.helical": "מוסיף גלגל עם שיניים בזווית, שמשתלבות בהדרגה ופועלות בשקט רב יותר. הטופס נפתח עם זווית סליל של 20°; הגדירו מודול, מספר שיניים ורוחב ולחצו על אישור.",
+    "help.gear.herringbone": "מוסיף גלגל משני חצאים לוליניים בתמונת ראי, שכוחות הצד שלהם מתקזזים. הטופס נפתח עם זווית סליל של 20°; הגדירו מודול, מספר שיניים ורוחב ולחצו על אישור.",
+    "help.gear.ring": "מוסיף טבעת ששיניה פונות פנימה, כמו זו שסביב גלגלים פלנטריים. הטופס נפתח עם 40 שיניים; הגדירו מודול, מספר שיניים, רוחב ועובי טבעת ולחצו על אישור.",
+    "help.gear.spur": "מוסיף גלגל עם שיניים ישרות לצירים מקבילים. הטופס נפתח עם מודול 2 ו־20 שיניים; הגדירו גודל, רוחב וחור לציר לפי הצורך ולחצו על אישור."
+  },
+  "ja": {
+    "cmd.gear_helical": "はすば歯車",
+    "cmd.gear_herringbone": "やまば歯車",
+    "cmd.gear_ring": "内歯車",
+    "cmd.gear_spur": "平歯車",
+    "help.gear.helical": "歯が斜めに付いた歯車を挿入します。徐々にかみ合うため静かに回ります。フォームはねじれ角 20° で開きます。モジュール、歯数、幅を設定して OK をクリックします。",
+    "help.gear.herringbone": "左右対称のはすば 2 つを合わせた歯車を挿入します。軸方向の力が打ち消し合います。フォームはねじれ角 20° で開きます。モジュール、歯数、幅を設定して OK をクリックします。",
+    "help.gear.ring": "遊星歯車の外側などに使う、歯が内向きのリングを挿入します。フォームは歯数 40 で開きます。モジュール、歯数、幅、リングの厚さを設定して OK をクリックします。",
+    "help.gear.spur": "平行軸用の、歯がまっすぐな歯車を挿入します。フォームはモジュール 2、歯数 20 で開きます。サイズ、幅、必要なら軸穴を設定して OK をクリックします。"
+  },
+  "ko": {
+    "cmd.gear_helical": "헬리컬 기어",
+    "cmd.gear_herringbone": "헤링본 기어",
+    "cmd.gear_ring": "링 기어",
+    "cmd.gear_spur": "스퍼 기어",
+    "help.gear.helical": "이가 비스듬한 기어를 삽입합니다. 서서히 맞물려 더 조용하게 돕니다. 양식은 비틀림각 20°로 열립니다. 모듈, 잇수, 폭을 설정하고 확인을 클릭하세요.",
+    "help.gear.herringbone": "대칭인 두 헬리컬 절반으로 된 기어를 삽입합니다. 축 방향 힘이 서로 상쇄됩니다. 양식은 비틀림각 20°로 열립니다. 모듈, 잇수, 폭을 설정하고 확인을 클릭하세요.",
+    "help.gear.ring": "유성 기어 둘레에 쓰는, 이가 안쪽을 향한 링을 삽입합니다. 양식은 잇수 40으로 열립니다. 모듈, 잇수, 폭, 링 두께를 설정하고 확인을 클릭하세요.",
+    "help.gear.spur": "평행 축용 곧은 이 기어를 삽입합니다. 양식은 모듈 2, 잇수 20으로 열립니다. 크기, 폭, 필요하면 축 구멍을 설정하고 확인을 클릭하세요."
+  },
+  "tr": {
+    "cmd.gear_helical": "Helisel Dişli",
+    "cmd.gear_herringbone": "Çift Helisel Dişli",
+    "cmd.gear_ring": "İç Dişli",
+    "cmd.gear_spur": "Düz Dişli",
+    "help.gear.helical": "Dişleri açılı bir dişli ekler; dişler kademeli kavradığı için daha sessiz çalışır. Form 20° helis açısıyla açılır; modülü, diş sayısını ve genişliği ayarlayıp Tamam'a basın.",
+    "help.gear.herringbone": "Birbirinin aynası iki helisel yarıdan oluşan bir dişli ekler; yarıların yanal kuvvetleri birbirini dengeler. Form 20° helis açısıyla açılır; modülü, diş sayısını ve genişliği ayarlayıp Tamam'a basın.",
+    "help.gear.ring": "Dişleri içe bakan bir halka ekler; planet dişlilerin çevresinde kullanılır. Form 40 dişle açılır; modülü, diş sayısını, genişliği ve halka kalınlığını ayarlayıp Tamam'a basın.",
+    "help.gear.spur": "Paralel miller için düz dişli ekler. Form modül 2 ve 20 dişle açılır; boyutu, genişliği ve gerekiyorsa mil deliğini ayarlayıp Tamam'a basın."
+  },
+  "vi": {
+    "cmd.gear_helical": "Bánh răng nghiêng",
+    "cmd.gear_herringbone": "Bánh răng chữ V",
+    "cmd.gear_ring": "Bánh răng trong",
+    "cmd.gear_spur": "Bánh răng thẳng",
+    "help.gear.helical": "Chèn bánh răng có răng nghiêng, ăn khớp dần nên chạy êm hơn. Biểu mẫu mở với góc nghiêng 20°; đặt mô-đun, số răng và bề rộng rồi nhấp OK.",
+    "help.gear.herringbone": "Chèn bánh răng gồm hai nửa nghiêng đối xứng, lực dọc trục của chúng triệt tiêu nhau. Biểu mẫu mở với góc nghiêng 20°; đặt mô-đun, số răng và bề rộng rồi nhấp OK.",
+    "help.gear.ring": "Chèn vành có răng hướng vào trong, như vành bao quanh bánh răng hành tinh. Biểu mẫu mở với 40 răng; đặt mô-đun, số răng, bề rộng và độ dày vành rồi nhấp OK.",
+    "help.gear.spur": "Chèn bánh răng có răng thẳng cho các trục song song. Biểu mẫu mở với mô-đun 2 và 20 răng; đặt kích thước, bề rộng và lỗ trục nếu cần rồi nhấp OK."
+  },
+  "zh": {
+    "cmd.gear_helical": "斜齿轮",
+    "cmd.gear_herringbone": "人字齿轮",
+    "cmd.gear_ring": "内齿圈",
+    "cmd.gear_spur": "直齿轮",
+    "help.gear.helical": "插入齿形倾斜的齿轮，啮合平缓，运转更安静。表单以 20° 螺旋角打开；设置模数、齿数和齿宽，然后单击“确定”。",
+    "help.gear.herringbone": "插入由两个镜像斜齿半部组成的齿轮，其轴向力相互抵消。表单以 20° 螺旋角打开；设置模数、齿数和齿宽，然后单击“确定”。",
+    "help.gear.ring": "插入齿朝内的齿圈，常用于行星齿轮外圈。表单以 40 齿打开；设置模数、齿数、齿宽和齿圈厚度，然后单击“确定”。",
+    "help.gear.spur": "插入用于平行轴的直齿齿轮。表单以模数 2、20 齿打开；设置尺寸、齿宽，需要时设置轴孔，然后单击“确定”。"
+  }
+}

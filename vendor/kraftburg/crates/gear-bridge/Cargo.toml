@@ -1,0 +1,13 @@
+[package]
+name = "gear-bridge"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gear-core.workspace = true
+gear-cad.workspace = true
+gear-geometry.workspace = true
+gear-synth.workspace = true
+gear-analysis.workspace = true
+serde.workspace = true
+serde_json.workspace = true

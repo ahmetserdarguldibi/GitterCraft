@@ -7,6 +7,26 @@ use serde_json::json;
 
 use crate::scenario::Harness;
 
+#[test]
+fn voxel_compression_never_runs_in_a_live_preview() {
+    let mut h = Harness::new();
+    h.app.run("file.new", json!({"mode":"voxel","voxel_spacing":1})).unwrap();
+    h.app.run("solid.box", json!({"length":4,"width":4,"height":4,"body_name":"Block"})).unwrap();
+    h.app.home.open = false;
+    h.app.start("voxel.compression");
+    h.frames(2);
+    let d = h.app.dialog.as_mut().unwrap();
+    d.inputs[0].items = vec![solidcraft_engine::Sel::Body { name: "Block".into() }];
+    assert!(!d.previews());
+    let d = h.app.dialog.as_ref().unwrap();
+    assert!(crate::dialogs::preview_commands(&h.app, d).unwrap().is_empty());
+    let commands = crate::dialogs::apply_commands(&h.app, d).unwrap();
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].0, "voxel.compression");
+    assert_eq!(commands[0].1["body"], "Block");
+    assert!(commands[0].1["young_gpa"].is_number());
+}
+
 /// A 60 × 20 × 10 block and, just finished on its top, a 10 × 10 square: Extrude takes it.
 fn square_on_a_block() -> Harness {
     let mut h = Harness::new();

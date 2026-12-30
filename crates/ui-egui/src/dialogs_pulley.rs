@@ -14,6 +14,7 @@ const PROFILES: [(&str, &str, &str); 3] = [("gt2", "GT2 (2 mm)", "6 mm"), ("htd3
 
 #[derive(Clone, Debug)]
 pub struct Pulley {
+    pub detail: usize,
     /// An index into `PROFILES`.
     pub profile: usize,
     pub teeth: String,
@@ -28,6 +29,7 @@ pub struct Pulley {
 impl Default for Pulley {
     fn default() -> Self {
         Self {
+            detail: 1,
             profile: 0,
             teeth: "20".into(),
             belt_width: PROFILES[0].2.into(),
@@ -46,6 +48,7 @@ pub fn start(_: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
 pub fn rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Pulley) -> bool {
     let was = k.profile;
     let names: Vec<&str> = PROFILES.iter().map(|p| p.1).collect();
+    crate::dialogs_parts::detail_row(host, &mut k.detail, false);
     let mut enter = host.show([Field::choice("pulley_profile", tr!(app, "ui.pulley.profile"), &mut k.profile, &names)]);
     // A new profile brings its own belt width, unless one was typed.
     if k.profile != was
@@ -96,6 +99,9 @@ pub fn commands(app: &SolveApp, k: &Pulley) -> Result<Vec<(String, Value)>, Stri
     {
         p.insert("bore_diameter".into(), json!(value(app, &k.bore_diameter, ValueKind::Length, "ui.pulley.bore_diameter")?));
         p.insert("bore_offset".into(), json!(value(app, &k.bore_offset, ValueKind::Length, "ui.pulley.bore_offset")?));
+    }
+    if k.detail != 1 {
+        crate::dialogs_parts::set_detail(&mut params, k.detail);
     }
     Ok(vec![("pulley.insert".into(), params)])
 }

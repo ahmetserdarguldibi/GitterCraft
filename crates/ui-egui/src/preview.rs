@@ -31,7 +31,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use cad_values::Vec3;
 use serde_json::Value;
 use solidcraft_engine::Session;
-use solidcraft_engine::doc::progress::Progress;
+use solidcraft_engine::doc::progress::{Draft, Progress};
 use solidcraft_engine::doc::{IDENTITY, ModelBody, ModelState};
 use solidcraft_engine::geom::{Aabb3, Mesh, Ring};
 use solidcraft_engine::kernel::history::Change;
@@ -335,6 +335,7 @@ pub struct JointInteraction {
 
 #[derive(Default)]
 struct PreviewWork {
+    lines: bool,
     progress: Arc<Progress>,
     /// The design's revision the commands run on ([`Evaluation::revision`]).
     revision: u64,
@@ -345,6 +346,8 @@ struct PreviewWork {
     joined: Option<Vec<String>>,
     /// Second pass after an unretried fast-preview refusal: runs certified directly (#29568).
     certify: bool,
+    /// The structures to show coarse first ([`draft_of`]).
+    draft: Option<Draft>,
 }
 
 /// Align's eased move (#21331): its bodies shown going from where they were shown (`from`, a
@@ -406,6 +409,11 @@ pub struct PreviewState {
     /// The running job is a certified retry after an unretried fast-preview refusal (#29568):
     /// cancelled at once if inputs change.
     running_certified: bool,
+    /// The result shown is a structure's draft: its full resolution is computed once the inputs
+    /// stand still.
+    shown_draft: bool,
+    /// The running job is that full resolution: cancelled at once if inputs change.
+    running_refine: bool,
     /// No pointer button is held: the inputs change by typing, not by dragging an arrow. A value
     /// typed on leaves the running job for the one before behind (see [`PreviewState::poll_at`]).
     typing: bool,
@@ -823,6 +831,7 @@ impl PreviewState {
 
     fn show(&mut self, key: u64, job: Job) {
         self.shown_key = Some(key);
+        self.shown_draft = false;
         self.dropped_refusal = None;
         self.ms = crate::now_ms() - self.started;
         match job {
@@ -982,6 +991,8 @@ impl PreviewState {
                 self.running_loft = false;
                 self.running_plugin = false;
                 self.running_certified = false;
+                self.running_refine = false;
+                let draft = self.running_progress.as_ref().is_some_and(|p| p.drafted());
                 // An unretried fast-preview refusal may still build certified (#29568): hold off
                 // on showing a refusal so `update` can run a certified pass once inputs stand still.
                 if k == key && outcome.unretried && !was_certified {
@@ -992,6 +1003,7 @@ impl PreviewState {
                     // built for inputs since changed, then compute the latest. Errors still require
                     // an exact key.
                     self.apply(k, outcome.job);
+                    self.shown_draft = draft;
                     if k != key {
                         if !self.flange_corners.is_empty() || !self.flange_faces.is_empty() {
                             self.shown_key = None;
@@ -1024,7 +1036,7 @@ impl PreviewState {
         // A plugin preview or certified retry for inputs since changed: its result would only be
         // dropped, so cancel it at once (#22297, #29568).
         if self.running.as_ref().is_some_and(|(k, _)| *k != key)
-            && (other_setup || stale_motion || typed_over || self.running_plugin || self.running_certified)
+            && (other_setup || stale_motion || typed_over || self.running_plugin || self.running_certified || self.running_refine)
             && self.detached.len() < DETACHED
         {
             self.detach();
@@ -1047,6 +1059,7 @@ impl PreviewState {
         self.running_loft = false;
         self.running_plugin = false;
         self.running_certified = false;
+        self.running_refine = false;
     }
 
     /// Whether inputs `key` have stood unchanged for [`CERTIFY_QUIET_MS`] (with no pointer drag
@@ -1128,6 +1141,11 @@ fn stream_key(cmds: &[(String, Value)], revision: u64, colors: Colors) -> Option
     if let Some(key) = motion_key(cmds, revision, colors) {
         return Some(key);
     }
+    // A structure's sizes stream: each draft shows while the next computes.
+    if let Some((id, params, edited)) = structure_of(cmds) {
+        let setup = ["body", "face", "operation", "pattern"].map(|field| params.get(field).cloned().unwrap_or_default());
+        return Some(job_key(&[(id.to_string(), serde_json::json!([setup, edited]))], revision, colors));
+    }
     if cmds.is_empty() || as_new_body(cmds).is_some() {
         return None;
     }
@@ -1202,7 +1220,28 @@ pub(crate) fn colors(app: &SolveApp) -> Colors {
     if app.dialog.as_ref().and_then(|d| d.command()).is_some_and(rounds_edges) {
         colors.cut_tint = false;
     }
+    // Every face of a generated structure is new, so a tint says nothing and hides its shading:
+    // it previews in the material it will have.
+    if matches!(app.dialog.as_ref().map(|d| &d.kind), Some(crate::dialogs::Kind::Structure(_))) {
+        colors.new_body = colors.body;
+        colors.tint_new = false;
+        colors.cut_tint = false;
+    }
     colors
+}
+
+/// Frame a structure generated into an empty design when its first preview shows, and again when
+/// its size is edited. Every other edit leaves the camera where the user put it.
+fn frame_structure(app: &mut SolveApp, key: u64) {
+    if !app.preview.active || app.preview.shown_key != Some(key) || app.preview.bounds.is_empty() || !app.session.model.state().bodies.is_empty() {
+        return;
+    }
+    let Some(crate::dialogs::Kind::Structure(form)) = app.dialog.as_mut().map(|d| &mut d.kind) else { return };
+    if form.stock.is_none() || form.framed == form.stock {
+        return;
+    }
+    form.framed.clone_from(&form.stock);
+    app.fit_bounds(app.preview.bounds);
 }
 
 /// A fillet or chamfer previews its result as any other feature does, with no removed material
@@ -1215,6 +1254,7 @@ fn rounds_edges(command: &str) -> bool {
 /// Keep the preview in step with the open dialog: start a computation when its inputs changed,
 /// take finished results. Called once per frame.
 pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
+    crate::params_dialog::expire_sketch_edit(app);
     crate::control_joint_drive::expire(app);
     if app.dialog.as_ref().and_then(crate::dialogs::transform_face::pivot_input).is_some() {
         // Pick on the unchanged model, even while a previous drag's scratch job is in flight.
@@ -1258,6 +1298,7 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
         _ if app.params.as_ref().and_then(|p| p.preview_commands()).is_some() => {
             app.params.as_ref().and_then(|p| p.preview_commands()).unwrap_or_default()
         }
+        _ if let Some(commands) = app.sketch_parameters.as_ref().and_then(|p| p.preview_commands()) => commands,
         _ if review_commands.is_some() => {
             review = true;
             review_commands.unwrap_or_default()
@@ -1298,6 +1339,10 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
     } else {
         job_key(&cmds, app.session.revision, colors)
     };
+    let lines = matches!(app.dialog.as_ref().map(|d| &d.kind), Some(crate::dialogs::Kind::Structure(f)) if f.lines_only());
+    if lines {
+        key ^= 0x771e_56a1;
+    }
     // The File Open placement previews the SVG in a new XY sketch, even when another sketch is
     // active. An Insert SVG preview of the same file belongs to the active design instead.
     let opens_drawing = app.dialog.as_ref().is_some_and(|d| matches!(&d.kind, crate::dialogs::Kind::InsertDrawing(p) if p.opens_design()));
@@ -1330,7 +1375,7 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
         (key, "joined", lit).hash(&mut h);
         key = h.finish();
     }
-    let stream_key = stream_key(&cmds, app.session.revision, colors);
+    let stream_key = stream_key(&cmds, app.session.revision, colors).map(|k| if lines { k ^ 0x771e_56a1 } else { k });
     let tool = as_new_body(&cmds).is_some() && joined.is_none();
     // What poses the preview, and the design it was computed against: a reader of the pose knows
     // what posed it and which design it belongs to.
@@ -1350,6 +1395,7 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
         pv.detach();
     }
     insert_preview_bounds(app);
+    frame_structure(app, key);
     crate::dialogs_assembly::update_alignment_order(app);
     let pv = &mut app.preview;
     // A plugin preview waits until its inputs stand still (#22297); a certified retry after an
@@ -1360,8 +1406,10 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
     let waiting_plugin = plugin.is_some() && !pv.plugin_quiet(key, now) && pv.shown_key != Some(key);
     let pending_certify = pv.certify_retry == Some(key);
     let waiting_certify = pending_certify && !pv.certify_ready(key, now);
-    let waiting = waiting_plugin || waiting_certify;
-    if pv.running.is_none() && pv.shown_key != Some(key) && !waiting {
+    // A structure's draft is up: its full resolution follows once the inputs stand still.
+    let refine = pv.shown_draft && pv.shown_key == Some(key);
+    let waiting = waiting_plugin || waiting_certify || (refine && !pv.certify_ready(key, now));
+    if pv.running.is_none() && (pv.shown_key != Some(key) || refine) && !waiting {
         let certify = pv.certify_retry.take() == Some(key);
         pv.started = now;
         pv.running_stream_key = stream_key;
@@ -1394,11 +1442,22 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
             scratch.prime(evaluated);
         }
         let revision = app.session.revision;
-        spawn(&mut app.preview, key, scratch, cmds, colors, tool, PreviewWork { revision, fallback, joined: lit, certify, ..PreviewWork::default() });
+        let draft = if refine { None } else { draft_of(&cmds, app.session.doc.next_id) };
+        spawn(
+            &mut app.preview,
+            key,
+            scratch,
+            cmds,
+            colors,
+            tool,
+            PreviewWork { lines, revision, fallback, joined: lit, certify, draft, ..PreviewWork::default() },
+        );
+        app.preview.running_refine = refine && app.preview.running.is_some();
         app.preview.running_plugin = plugin.is_some() && app.preview.running.is_some();
     }
     let waiting_certify_timer = app.preview.certify_retry == Some(key) && app.preview.typing;
-    app.preview.busy = app.preview.running.is_some() || waiting_plugin || waiting_certify_timer;
+    app.preview.busy =
+        app.preview.running.is_some() || waiting_plugin || waiting_certify_timer || (refine && app.preview.shown_draft && app.preview.typing);
     // Both worker results and the web's synchronous results are ready before their first draw.
     if app.preview.shown_key == Some(key)
         && app.preview.active
@@ -1554,17 +1613,76 @@ fn job_key(cmds: &[(String, Value)], revision: u64, colors: Colors) -> u64 {
     h.finish()
 }
 
+/// The structure command `cmds` runs or edits, with its parameters.
+fn structure_of(cmds: &[(String, Value)]) -> Option<(&str, &Value, Option<u64>)> {
+    let (command, params) = cmds.first()?;
+    let (id, params, edited) = if command == "timeline.redefine" {
+        (params.get("command")?.as_str()?, params.get("params")?, params.get("feature").and_then(Value::as_u64))
+    } else {
+        (command.as_str(), params, None)
+    };
+    matches!(id, "structure.tpms" | "structure.truss" | "structure.porous" | "structure.network").then_some((id, params, edited))
+}
+
+/// Which features a preview of `cmds` shows coarse at first: the structure it edits or adds.
+fn draft_of(cmds: &[(String, Value)], next_id: u64) -> Option<Draft> {
+    structure_of(cmds).map(|(_, _, edited)| Draft { edited, added_from: next_id })
+}
+
+/// Run `compute` for a draft, or in full where the design has no draft or it fails.
+#[cfg(not(target_arch = "wasm32"))]
+fn draft_first(progress: &Progress, draft: Option<Draft>, compute: impl Fn() -> WorkerResult) -> WorkerResult {
+    if draft.is_some() {
+        progress.want_draft(draft);
+        let mut quick = compute();
+        if progress.is_cancelled() {
+            return quick;
+        }
+        if progress.drafted()
+            && let Ok(built) = &mut quick.job
+            && built.error.is_none()
+        {
+            // OK never takes a draft, and what one warns of may be its coarse grid's doing.
+            built.evaluated = None;
+            built.warning = None;
+            return quick;
+        }
+        progress.want_draft(None);
+    }
+    compute()
+}
+
 /// Start computing the preview of `cmds`: for a tool feature (`tool`), only its tool.
 #[cfg(not(target_arch = "wasm32"))]
 fn spawn(pv: &mut PreviewState, key: u64, scratch: Session, cmds: Vec<(String, Value)>, colors: Colors, tool: bool, work: PreviewWork) {
-    let PreviewWork { progress, revision, fallback, joined, certify } = work;
+    let PreviewWork { lines, progress, revision, fallback, joined, certify, draft } = work;
     let (tx, rx) = std::sync::mpsc::channel();
     // Watched by `progress`, so a job left behind for other inputs skips its remaining features.
     let watched = progress.clone();
+    let asked = progress.clone();
     let spawned = std::thread::Builder::new().name("preview".into()).spawn(move || {
         let outcome = scratch.stop_token().within(|| {
             solidcraft_engine::doc::progress::watch(watched, || {
-                compute_candidate(&scratch, &cmds, colors, tool, joined.as_deref(), fallback.as_deref())
+                if lines {
+                    asked.request_lines();
+                    asked.want_draft(draft);
+                    let result = compute_candidate(&scratch, &cmds, colors, tool, joined.as_deref(), fallback.as_deref());
+                    if let Some(paths) = asked.take_lines().filter(|p| !p.is_empty()) {
+                        let empty = ModelState::default();
+                        let mut built = build(&empty, &empty, colors);
+                        built.centrelines = paths
+                            .into_iter()
+                            .map(|[a, b]| {
+                                built.bounds.add(a);
+                                built.bounds.add(b);
+                                crate::dialogs_frame::Centreline { id: String::new(), pair: None, sketch: None, a, b }
+                            })
+                            .collect();
+                        return WorkerResult::settled(Ok(built));
+                    }
+                    return result;
+                }
+                draft_first(&asked, draft, || compute_candidate(&scratch, &cmds, colors, tool, joined.as_deref(), fallback.as_deref()))
             })
         });
         let _ = tx.send(with_revision(outcome, revision));
@@ -1583,7 +1701,7 @@ fn spawn(pv: &mut PreviewState, key: u64, scratch: Session, cmds: Vec<(String, V
 /// No threads on the web: compute right away.
 #[cfg(target_arch = "wasm32")]
 fn spawn(pv: &mut PreviewState, key: u64, scratch: Session, cmds: Vec<(String, Value)>, colors: Colors, tool: bool, work: PreviewWork) {
-    let PreviewWork { progress: _progress, revision, fallback, joined, certify } = work;
+    let PreviewWork { lines: _, progress: _progress, revision, fallback, joined, certify, draft: _ } = work;
     let outcome = with_revision(compute_candidate(&scratch, &cmds, colors, tool, joined.as_deref(), fallback.as_deref()), revision);
     if outcome.unretried && !certify {
         pv.certify_retry = Some(key);
@@ -2199,7 +2317,10 @@ fn as_new_body(cmds: &[(String, Value)]) -> Option<(Vec<(String, Value)>, String
         let inner = p.get("command").and_then(Value::as_str).map(str::to_string);
         // A combine's operation is between bodies that already exist: it has no new-body form
         // (and no tool body of its own to show).
-        if inner.as_deref().unwrap_or(command.as_str()) == "solid.combine" {
+        // Structure operations compose voxel fields. Even the empty operation
+        // is meaningful and must reach the whole-result preview unchanged.
+        let id = inner.as_deref().unwrap_or(command.as_str());
+        if id == "solid.combine" || id.starts_with("structure.") {
             continue;
         }
         let p = if p.get("command").is_some() { p.get_mut("params")? } else { p };
@@ -3986,6 +4107,107 @@ mod tests {
             assert!(preview.points.is_empty());
         }
         Ok(())
+    }
+
+    #[test]
+    fn voxel_layer_preview_keeps_the_dialog_operation() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.run("file.new", json!({"mode":"voxel"})).unwrap();
+        for id in ["structure.tpms", "structure.truss", "structure.porous", "structure.texture", "structure.network"] {
+            let (crate::dialogs::Kind::Structure(form), inputs) = crate::dialogs_structures::start(&h.app, id).unwrap() else { panic!("{id}") };
+            let cmds = crate::dialogs_structures::commands(&h.app, &form, &inputs).unwrap();
+            let preview = compute(&h.app.session, &cmds, colors()).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert!(preview.error.is_none(), "{id}: {:?}", preview.error);
+            assert!(h.app.session.doc.features.is_empty());
+        }
+        for op in ["", "Union", "Intersect", "Subtract"] {
+            let params = json!({"operation":op});
+            let edit = json!({"command":"structure.truss","params":params,"feature":1});
+            assert!(as_new_body(&[("structure.truss".into(), params)]).is_none());
+            assert!(as_new_body(&[("timeline.redefine".into(), edit)]).is_none());
+        }
+    }
+
+    /// A structure shows a coarse draft first. No other evaluation takes it, and a stopped one
+    /// leaves nothing behind.
+    #[test]
+    fn a_structure_draft_never_becomes_its_result() {
+        use solidcraft_engine::doc::progress::watch;
+        let design = || {
+            let mut s = solidcraft_engine_app::session();
+            s.execute("file.new", &json!({"mode": "voxel"})).unwrap();
+            s
+        };
+        let params = json!({"domain_x": 16, "domain_y": 16, "domain_z": 16, "pitch": 8, "thickness": 1.2, "pattern": "Gyroid"});
+        let cmds = vec![("structure.tpms".to_string(), params.clone())];
+        let faces = |s: &Session| s.model.state().bodies[0].mesh().triangles.len();
+        let mut plain = design();
+        plain.execute("structure.tpms", &params).unwrap();
+        let exact = faces(&plain);
+
+        let mut s = design();
+        let progress = Arc::new(Progress::default());
+        let count = std::cell::Cell::new(0);
+        let draft = watch(progress.clone(), || {
+            draft_first(&progress, draft_of(&cmds, s.doc.next_id), || {
+                let seen = s.preview_world(&cmds).unwrap();
+                count.set(seen.after.bodies[0].mesh().triangles.len());
+                compute_outcome(&s, &cmds, colors())
+            })
+        });
+        let count = count.get();
+        let built = draft.job.unwrap();
+        assert!(progress.drafted() && built.error.is_none() && built.evaluated.is_none());
+        assert!(count > 0 && count * 3 < exact, "{count} {exact}");
+
+        let stopped = Arc::new(Progress::default());
+        stopped.cancel();
+        assert!(watch(stopped, || s.preview_world(&cmds)).is_err());
+
+        s.execute("structure.tpms", &params).unwrap();
+        assert_eq!(faces(&s), exact);
+        // Editing it drafts that feature too, and walls too thin for a draft are built in full.
+        let id = s.doc.features[0].id;
+        let mut thin = params.clone();
+        thin["thickness"] = json!(0.15);
+        for (params, coarse) in [(params, true), (thin, false)] {
+            let edit = vec![("timeline.redefine".to_string(), json!({"feature": id, "command": "structure.tpms", "params": params}))];
+            let progress = Arc::new(Progress::default());
+            let out = watch(progress.clone(), || draft_first(&progress, draft_of(&edit, s.doc.next_id), || compute_outcome(&s, &edit, colors())));
+            assert!(out.job.unwrap().error.is_none());
+            assert_eq!(progress.drafted(), coarse);
+        }
+    }
+
+    /// The full resolution follows a shown draft, and a new value stops it.
+    #[test]
+    fn a_shown_draft_is_refined_until_its_inputs_change() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.run("file.new", json!({"mode": "voxel"})).unwrap();
+        h.call("ui.start", json!({"command": "structure.tpms"}));
+        let mut drafts = 0;
+        for _ in 0..4000 {
+            h.frame();
+            drafts += usize::from(h.app.preview.shown_draft);
+            if h.app.preview.active && !h.app.preview.busy {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(drafts > 0 && h.app.preview.active && !h.app.preview.busy);
+        assert!(!h.app.preview.shown_draft && h.app.preview.evaluated.is_some(), "the full result ends it");
+
+        let mut pv = PreviewState::default();
+        let (_tx, rx) = std::sync::mpsc::channel::<WorkerResult>();
+        let progress = Arc::new(Progress::default());
+        pv.running = Some((1, rx));
+        pv.running_stream_key = Some(7);
+        pv.running_progress = Some(progress.clone());
+        pv.running_refine = true;
+        pv.poll_at(1, Some(7), 0.0);
+        assert!(pv.running.is_some());
+        pv.poll_at(2, Some(7), 1.0);
+        assert!(pv.running.is_none() && progress.is_cancelled());
     }
 
     /// Combine previews its result (cut, join or intersect between existing bodies) without an

@@ -121,7 +121,7 @@ pub(crate) fn apply(app: &mut SolveApp, mut angles: ViewAngles) {
 
 /// Paint the readout under the gizmo of the viewport `rect`, and the card when it is open.
 pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
-    let axis = crate::viewport::axis_rect(app, rect);
+    let axis = crate::viewport::navigator_bounds(app, rect);
     if !app.preferences.show_view_angles || !axis.is_positive() || !axis.is_finite() {
         ui.data_mut(|d| d.remove::<ViewAngles>(draft_id()));
         set_readout_rect(ui, rect, None);

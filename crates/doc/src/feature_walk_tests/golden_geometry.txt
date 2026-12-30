@@ -182,6 +182,9 @@ coil_profile
   moves: axis[0], axis[2], base[0], base[1], base[2]
   profiles: 1 indices
   placement: coil_profile.x, coil_profile.y, coil_profile.z
+structure
+  moves: face[0], face[1], face[2]
+  face points: [0, 0, 0]
 cell_grid
   moves: anchor[0], anchor[1], anchor[2]
   profiles: 1 indices

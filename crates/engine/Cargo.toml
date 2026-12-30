@@ -68,6 +68,8 @@ name = "sketch_target_bench"
 required-features = ["solver-profiling"]
 
 [dependencies]
+machine-elements = { path = "../machine-elements" }
+gear-bridge = { path = "../../vendor/kraftburg/crates/gear-bridge" }
 # Security-scoped bookmarks of opened files and linked designs (Mac App Store build, #26091);
 # does nothing in any other build.
 solidcraft-bookmarks = { workspace = true }
@@ -183,6 +185,10 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 
 [target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dev-dependencies]
 craft-plugin-wasm = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Isolated RustFEM input, results and transient solver output.
+tempfile = "3.27"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 wat = "1"

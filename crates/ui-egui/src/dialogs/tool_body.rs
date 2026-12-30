@@ -44,6 +44,17 @@ pub trait ToolBody {
         0.0
     }
 
+    /// Last successful solve of this exact document revision.
+    fn weave_plot(&mut self, _profile: &[(f64, Option<f64>)]) {}
+
+    fn stress_plot(&mut self, _label: &str, _rows: &[Vec<Option<f64>>]) {}
+
+    /// Unwrapped carrier coordinates, origin at bottom left, 0–1000 per axis.
+    fn structure_pad(&mut self, _points: &mut Vec<[u16; 2]>, _radius: f32, _guide: bool) {}
+
+    fn texture_swatch(&self, _pattern: &str) -> Option<String> {
+        None
+    }
     fn font_families(&self) -> Option<Arc<Vec<String>>> {
         None
     }

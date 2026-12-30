@@ -1,3 +1,194 @@
+# Disk-backed final meshes (2026-12-25)
+
+The [voxel-ply recipe](voxel-materials.md#generate-a-mesh-larger-than-available-ram)
+was exercised through the release geometry and PLY writer code in a standalone
+Windows harness. The box was 96 × 96 × 48 mm, eight times the volume of the
+previous benchmark, with the same 4 mm pitch, 1 mm thickness and 0.25 mm
+spacing. Plain used one ply. The harness substituted an anonymous local file
+for destination replacement and a progress callback that never cancelled.
+The resident reference used the preceding generation code with 8 GiB reported
+available. The disk path was given a 1,200 MiB scheduling hint and Windows
+enforced a **320 MiB per-process commit limit** via a Job Object. This limits
+the process, not the operating system's file cache. All three processes exited
+successfully. Peak working sets are from Windows, in MiB.
+
+| Model | Resident | Disk | Reduction | PLY MiB | Vertices | Triangles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gyroid | 901.73 | 214.41 | 76.2% | 676.91 | 14,138,424 | 28,497,556 |
+| BCC | 610.16 | 182.69 | 70.1% | 437.01 | 9,122,862 | 18,406,760 |
+| Plain | 208.18 | 161.92 | 22.2% | 38.46 | 805,296 | 1,615,388 |
+
+| Model | Resident generation (s) | Disk generation, write and readback (s) | Matching ordered digest |
+| --- | ---: | ---: | ---: |
+| Gyroid | 36.62 | 50.03 | 10830251045599192848 |
+| BCC | 5.99 | 10.83 | 13468453132818001255 |
+| Plain | 3.71 | 9.33 | 182921731778898569 |
+
+These are single observations under varying concurrent build load. The disk
+timings include parsing the entire produced PLY and checking every index.
+The resident timings stop before hashing or writing. They are not a speedup
+estimate. The comparison uses all ordered f64 position bit patterns and
+triangle indices. A separate regression compares every value directly on
+smaller shifted models and exercises a simulated failed write.
+
+The disk path commits only accepted slabs, retaining global indices across
+seams. A linear retry discards all preceding scratch records. SHA-256 protects
+each temporary record against accidental corruption. One pass labels connected
+components, and consecutive slabs suffice to check triangle areas and edge
+incidences. Fragment removal uses the same volume, containment and pinhole
+tests as the resident path. The final pass emits vertices and then remapped
+faces, releasing vertex scratch before writing faces. No complete vertex or
+triangle array is restored. This requires enough temporary storage and RAM
+for the field, active slabs and component labels. The normal editable body
+path below still returns a full mesh.
+
+## GPU test at 96 mm
+
+Set SOLIDCRAFT_MESH_BENCH_96=1 for both fixture generation and playback
+using the test names below. The large fixture uses the same camera angles
+and doubles the target offset and distance. The renderer receives blocks
+of up to 1,048,576 triangles each so that each GPU buffer stays below
+128 MiB. The reference submits every block. The optimized path tests body
+bounds first and computes finer ranges only for partially visible bodies.
+It examines at most 128 contiguous groups per body instead of 384. Both
+paths draw the original triangles in order and read back 1280 × 720 RGBA.
+This benchmark measures warm renders. It excludes initial upload, building
+the range index, and opening a PLY in the desktop application.
+
+The table gives the median FPS and range from three runs of five paired
+trials per view on an RTX 4080 SUPER. Some CPU compilation was concurrent.
+The reference and optimized RGBA sequence hashes agreed for every trial.
+
+| Model | Distance | Whole stream FPS | Visible ranges FPS |
+| --- | ---: | ---: | ---: |
+| Gyroid | 180 | 136.8 (119.7–146.1) | 137.9 (133.0–146.1) |
+| Gyroid | 24 | 146.0 (138.6–164.4) | 160.7 (154.0–171.1) |
+| BCC | 180 | 166.5 (106.8–184.1) | 165.4 (158.0–182.9) |
+| BCC | 24 | 182.3 (154.9–213.6) | 216.3 (187.7–250.0) |
+| Plain | 180 | 346.7 (233.5–519.1) | 363.7 (274.5–443.1) |
+| Plain | 24 | 336.8 (311.4–489.8) | 360.9 (323.6–493.6) |
+
+One additional run overlapped the GPU test suite and was repeated in
+isolation for the table. Including that run, the four-run medians for
+full/close views were Gyroid 137.3→138.7 / 147.3→165.0, BCC 167.4→169.2 /
+187.1→218.8 and Plain 358.4→369.3 / 411.7→404.4. All 11,520 timed frames
+were included in the sequence checks. The direction of small differences
+is sensitive to load. The clearest gain was for close BCC.
+
+On a repeat of the 48 mm test with five pairs per view, the two earlier
+regressions did not recur. Close Gyroid rose from 321.6 to 327.4 FPS and
+full BCC from 255.9 to 256.9. Full Gyroid changed from 331.2 to 322.2,
+close BCC from 273.2 to 284.0, full Plain from 310.2 to 330.0, and close
+Plain from 249.1 to 249.0. Differences varied between runs, particularly
+when other builds were active. These are paired renderer measurements,
+not a guarantee of higher FPS at every camera pose.
+
+# Large structured parts (2026-12-25)
+
+Windows, Core i9-14900K, release CPU generation, eight Rayon workers.
+The baseline includes the preceding voxel and dual STL work below. Each
+fresh process ran `voxel::generate_domain_at` on one 48 × 48 × 24 mm domain
+at the origin with 4 mm pitch, 1 mm thickness, Z axis, fixed 0.25 mm spacing
+and 8 GiB reported available. Five paired trials per model alternated order.
+Times cover field generation, meshing and validation, excluding startup,
+output hashing and fixture writes. The harness polled the Windows process
+peak working set at 5 ms intervals. Values are medians (min–max).
+
+| Model | Before MiB | After MiB | Before ms | After ms |
+| --- | ---: | ---: | ---: | ---: |
+| Gyroid | 205.70 (205.22–206.24) | 144.11 (143.08–144.72) | 3966 (3954–4324) | 2876 (2859–2958) |
+| BCC lattice | 141.68 (141.42–143.50) | 109.47 (107.90–111.65) | 755 (728–764) | 625 (607–636) |
+| Plain weave | 66.85 (66.77–67.98) | 60.88 (60.42–61.91) | 845 (836–1044) | 783 (769–798) |
+
+All ten runs per model agreed on the ordered Rust DefaultHasher digest of
+the f64 coordinate bits and indexed faces. The digest is toolchain specific.
+The GPU fixture files generated from the new meshes also matched the original
+files by SHA-256. This checks fidelity to the previous mesh at the specified
+spacing. It does not establish an absolute error bound against the analytic surface.
+
+| Model | Vertices | Triangles | Ordered digest |
+| --- | ---: | ---: | ---: |
+| Gyroid | 1,835,436 | 3,698,284 | 4532080591538738458 |
+| BCC lattice | 1,150,938 | 2,321,336 | 17521079467572819676 |
+| Plain weave | 202,776 | 406,796 | 14045627059778764387 |
+
+## Viewport comparison
+
+GeForce RTX 4080 SUPER, Vulkan, 1280 × 720, offscreen single sample,
+including pixel readback. The same renderer submitted either the whole
+visible body or its visible ranges. Each of five trials per setting and
+distance timed 48 frames after warm-up. The same 16 camera poses repeated
+three times. All paired RGBA sequence hashes matched across 2,880 timed
+frames. The ranges overlap and some medians fell. These numbers measure
+the rendering path in isolation and cannot predict interactive desktop FPS.
+
+| Model | Distance | Whole body FPS | Clustered FPS |
+| --- | ---: | ---: | ---: |
+| Gyroid | 90 | 267.8 (252.4–304.3) | 273.8 (253.4–321.1) |
+| Gyroid | 12 | 264.5 (245.1–297.7) | 254.8 (235.8–273.5) |
+| BCC lattice | 90 | 257.1 (228.0–263.4) | 250.9 (225.6–273.0) |
+| BCC lattice | 12 | 314.0 (303.7–348.4) | 326.9 (286.9–385.0) |
+| Plain weave | 90 | 392.5 (377.4–485.2) | 423.5 (388.3–496.1) |
+| Plain weave | 12 | 324.7 (308.1–541.4) | 327.9 (281.8–476.4) |
+
+To regenerate the inputs set SOLIDCRAFT_WRITE_MESH_BENCH to an empty existing
+directory and run the solidcraft-doc library test `build_large_meshlet_fixtures`
+with output enabled. Then point SOLIDCRAFT_MESH_BENCH at that directory and
+run the solidcraft-viewport-gpu library test `compare_large_meshlet_frames`
+with output enabled. The fixture builder runs all three inputs in one process.
+Use separate processes per input for the working set comparison above.
+
+## Scope and trade-offs
+
+- P3 stores uniform sample signs and exact exceptions in pages, keeps the
+  original scalar precision and streams samples to NRRD. A consumer asking
+  for a contiguous slice can still materialize a dense copy.
+- P4 adjusts slab parallelism and can spill joined mesh sections to checked
+  temporary files on native builds. Final vertices and indices must still
+  fit in RAM. A separate Gyroid run with 1 GiB reported available took
+  12,154 ms with the same digest. This is a scheduling hint, not an OS limit.
+- P5 batches contiguous 256-triangle groups into at most 384 bounding boxes
+  per body. The CPU culls ranges before GPU submission without changing
+  triangle order or reducing detail. This uses the existing GPU pipeline.
+- P6 reuses shared edge roots and independently remeshes structured voxel
+  layers. A second matching grid size admits records to a process-local
+  cache of 128 slots, up to 3 MiB each. Reuse requires matching samples,
+  grid and refinement results. This still evaluates the field, and disk
+  traffic can outweigh reuse. The fresh-process timings exclude cache hits.
+  Arbitrary boundary-representation edits are outside this cache.
+
+# Voxel generation and dual STL mesh (2026-12-24)
+
+Windows, Core i9-14900K, release mode, eight Rayon workers, CPU sampling.
+Each fresh process evaluated a ball centred at the origin with radius 96 mm,
+1 mm spacing and 4 GiB reported available, then called `dual_mesh` with the
+same budget while retaining the first mesh. Twelve pairs alternated which
+build ran first. Other builds were active. Times exclude process launch,
+hashing and file I/O. Values are medians with the full range.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Field and initial mesh (ms) | 447 (344–501) | 356.5 (265–455) |
+| Dual mesh and validation (ms) | 176.5 (156–214) | 171 (141–186) |
+| Combined per run (ms) | 637.5 (515–684) | 515.5 (406–607) |
+| Peak process working set (MiB) | 63.73 (63.07–65.52) | 59.39 (58.69–60.13) |
+
+All runs produced 347,336 initial triangles and 347,340 dual triangles.
+The ordered checksum over all three f64 coordinate bit patterns per vertex
+and all triangle indices of both meshes agreed across the 24 runs. This
+checks reproducibility on this input. The geometry suite separately checks
+closure, orientation, analytic shapes and slab equivalence. No viewport FPS,
+device memory or general lattice speedup is inferred from the ball.
+
+Analytic interior sampling omits unused face and direction arrays. Layer
+joins reuse the ID remap, and contour retries can keep a clean prefix below
+the affected layers. Dual contouring stores a base ID and 32 occupancy bits
+per block on two planes. Directed edge validation uses an exact u64 rank.
+FEM flood fill uses one bit per sample and u32 grid offsets. Native dual STL
+and NRRD writes stream into a temporary sibling before replacement. The
+source grid and validated mesh still have to fit in memory. Browser and
+document portal exports retain a complete serialized image.
+
 # Where the time goes: the profiler
 
 Every app is built with the profiler (`crates/profile`, the apps' default `profile` feature).

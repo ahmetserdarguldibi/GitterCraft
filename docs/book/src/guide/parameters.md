@@ -32,6 +32,17 @@ or **Move down** in the row menu.
 If **Name** shows a sort arrow, click the heading until the arrow disappears to restore manual
 order. When **Select cell ranges** is on, dragging selects cells. Turn it off to drag names.
 
+## Edit a parameter in the Sketch Palette
+
+Expand **Parameters** in the Sketch Palette. Choose a numeric user parameter or a driving
+dimension of the current sketch. Start typing a formula and use the arrow keys and Tab to
+complete a name. The value below the field includes its unit. With live updates enabled,
+the canvas previews the change. Press Enter or **Apply** to keep it, or **Cancel** to discard it.
+
+Arrows show direct links in the saved expression. For example, if `height = width / 2`,
+selecting either name shows `width → height`. Choose **Change Parameters** to add a name
+or edit parameters outside the sketch.
+
 ## Organize user parameters with groups
 
 In **Named**, choose **New Parameter Group** and enter a group name. Use

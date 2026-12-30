@@ -68,6 +68,9 @@
   "key": "N",
   "cmd": true
  },
+ {"expect": {"home": true}},
+ {"click": {"handle": "home:cad"}},
+ {"expect": {"home": false}},
  {
   "expect": {
    "bodies": 0,

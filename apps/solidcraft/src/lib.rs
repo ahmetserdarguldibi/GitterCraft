@@ -2765,6 +2765,8 @@ pub fn run() -> eframe::Result {
                 if app.preferences.home_on_launch(!files.is_empty(), sample, control_port.is_some()) {
                     let rev = app.session.revision;
                     app.home.show(rev);
+                } else if files.is_empty() && !sample && control_port.is_none() {
+                    app.home.choose_mode();
                 }
             })
             .then("starting.recovery", move |a: &mut App, _ctx| {

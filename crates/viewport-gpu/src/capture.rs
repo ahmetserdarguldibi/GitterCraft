@@ -1088,6 +1088,83 @@ mod tests {
         })
     }
 
+    // Optional large-model comparison. Fixture: little-endian u32 vertex count,
+    // xyz f32 positions then u32 triangle triples. No window or vsync.
+    #[test]
+    fn compare_large_meshlet_frames() {
+        use crate::view::{BlockBuilder, SceneBlock, TriClass};
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let Some(dir) = std::env::var_os("SOLIDCRAFT_MESH_BENCH") else { return };
+        let scale = if std::env::var_os("SOLIDCRAFT_MESH_BENCH_96").is_some() { 2. } else { 1. };
+        let gpu = Arc::new(Capturer::headless_single_sample(crate::test_env::policy()).unwrap());
+        eprintln!("Adapter {}", gpu.adapter_name());
+        for name in ["Gyroid", "BCC", "Plain"] {
+            let bytes = std::fs::read(std::path::Path::new(&dir).join(format!("{name}.mesh"))).unwrap();
+            let count = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+            let (points, faces) = bytes[4..].split_at(count * 12);
+            let points = points.as_chunks::<12>().0;
+            // Keep individual GPU buffers under 128 MiB on the 28M-face fixture.
+            let mut blocks = Vec::new();
+            for chunk in faces.as_chunks::<12>().0.chunks(if scale > 1. { 1 << 20 } else { usize::MAX }) {
+                let mut builder = BlockBuilder::default();
+                builder.reserve_triangles(chunk.len());
+                builder.begin_body();
+                for face in chunk {
+                    let p: [[f32; 3]; 3] = std::array::from_fn(|i| {
+                        let id = u32::from_le_bytes(face.as_chunks::<4>().0[i]) as usize;
+                        std::array::from_fn(|j| f32::from_le_bytes(points[id].as_chunks::<4>().0[j]))
+                    });
+                    let [a, b, c] = p.map(|xyz| Vec3::from(xyz.map(f64::from)));
+                    let n = (b - a).cross(c - a).normalized().unwrap_or_default().to_f32();
+                    builder.triangle(p, [n; 3], PaletteIndex(0), TriClass::Opaque);
+                }
+                builder.end_body();
+                blocks.push(builder.freeze());
+            }
+            drop(bytes);
+            let scene = Scene { radius: 72. * scale, ..Default::default() };
+            for distance in [90., 12.] {
+                let mut reference = None;
+                for trial in 0..10 {
+                    let clustered = matches!(trial % 4, 1 | 2);
+                    let mut seq = gpu.begin_sequence(&scene, 1280, 720).unwrap();
+                    let mut model = GpuScene::with_palette(Palette::with_stable(vec![[160, 209, 240, 255]]));
+                    for (i, block) in blocks.iter().enumerate() {
+                        let mut geometry = (**block).clone();
+                        // Unpartitioned blocks submit the entire stream.
+                        if !clustered {
+                            geometry.bodies = Arc::new(Vec::new());
+                        }
+                        model.blocks.push(SceneBlock { key: seq.seq_key * 64 + i as u64, bytes: Arc::new(geometry) });
+                    }
+                    seq.template.slot = Arc::new(Mutex::new(Some(model)));
+                    let camera = |i| Camera {
+                        target: Vec3::new(24., 24., 12.) * scale,
+                        yaw: 0.15 + i as f64 * 0.012,
+                        pitch: 0.32,
+                        distance: distance * scale,
+                        fov: 0.,
+                        ..Default::default()
+                    };
+                    let warm = seq.render(&camera(0), &[]).unwrap();
+                    assert!(warm.chunks_exact(4).any(|c| c != &warm[..4]));
+                    let mut check = DefaultHasher::new();
+                    let mut elapsed = std::time::Duration::ZERO;
+                    for frame in 0..48 {
+                        let i = frame % 16 + 1;
+                        let start = std::time::Instant::now();
+                        let pixels = seq.render(&camera(i), &[]).unwrap();
+                        elapsed += start.elapsed();
+                        pixels.hash(&mut check);
+                    }
+                    let hash = check.finish();
+                    assert_eq!(*reference.get_or_insert(hash), hash);
+                    eprintln!("FRAME {name} {distance} {clustered} {:.3} {hash}", 48. / elapsed.as_secs_f64());
+                }
+            }
+        }
+    }
+
     /// The colour of a triangle `scene_geometry` wrote (its first vertex's palette entry).
     fn color(scene: &GpuScene, bytes: &[u8]) -> Option<[u8; 4]> {
         let index = bytes.get(TRI_COLOR_AT..TRI_COLOR_AT + 4)?.try_into().ok().map(u32::from_le_bytes)?;

@@ -51,6 +51,9 @@ pub struct Gallery {
     pub search: String,
     /// Which families the grid lists: 0 all of them, 1 the metric ones, 2 the inch ones.
     pub system: usize,
+    /// Zero shows all standards. Other positions follow machine_elements::BODIES.
+    body_filter: usize,
+    category: usize,
     /// The design's units the filter was last set from, so it opens on the design's own system
     /// until the design changes or the user picks another.
     units: String,
@@ -81,6 +84,8 @@ pub fn open(app: &mut SolveApp) {
     if app.parts_gallery.units != units {
         app.parts_gallery.units = units.clone();
         app.parts_gallery.system = system_of(&units);
+        app.parts_gallery.body_filter = 0;
+        app.parts_gallery.category = 0;
     }
     app.parts_gallery.queue();
     app.parts_gallery.open = true;
@@ -92,6 +97,10 @@ fn system_of(units: &str) -> usize {
 }
 
 impl Gallery {
+    fn selected_body(&self) -> Option<&'static str> {
+        machine_elements::BODIES.get(self.body_filter.checked_sub(1)?).copied()
+    }
+
     /// The library the gallery read, for the dialog a card opens: it need not read it again.
     pub fn library(&self) -> Option<&[Family]> {
         self.lib.as_deref()
@@ -238,6 +247,11 @@ fn pill_standard(standard: &str) -> &str {
     first.split(" (").next().unwrap_or(first).trim()
 }
 
+fn filtered_standard<'a>(standard: &'a str, body: Option<&str>) -> &'a str {
+    let selected = body.and_then(|b| standard.split(" / ").find(|part| machine_elements::matches_body(part, b)));
+    pill_standard(selected.unwrap_or(standard))
+}
+
 /// Draw the search row and the unit system filter, which stay where they are, then the cards
 /// under them, which scroll; the card clicked is handed back as the dialog's starting point.
 /// `body` is the room the card's body may take, so the rows it keeps leave the cards the rest.
@@ -254,7 +268,47 @@ fn grid(
     let top = ui.cursor().top();
     let (_, search) = ui_kit::text_field_reserving(ui, &mut gallery.search, words.hint, 0.0);
     crate::scenario::publish_handle("parts_gallery:search", search.rect.center());
-    ui_kit::segmented(ui, &mut gallery.system, systems, ui_kit::Segments::default());
+    // The shared segments derive their IDs from the parent and option index.
+    // Each row needs its own parent, including when it collapses to a dropdown.
+    if ui.push_id("parts_units", |ui| ui_kit::segmented(ui, &mut gallery.system, systems, ui_kit::Segments::default())).inner {
+        gallery.body_filter = 0;
+        gallery.category = 0;
+    }
+    let mut bodies = vec![systems[0]];
+    bodies.extend_from_slice(machine_elements::BODIES);
+    if ui.push_id("parts_standards", |ui| ui_kit::segmented(ui, &mut gallery.body_filter, &bodies, ui_kit::Segments::default())).inner {
+        gallery.category = 0;
+        if let Some(body) = gallery.selected_body()
+            && !gallery.lib.iter().flatten().any(|f| in_system(f, gallery.system) && machine_elements::matches_body(&f.standard, body))
+        {
+            gallery.system = 0;
+        }
+    }
+    let categories = [
+        tr!("parts.category.all"),
+        tr!("parts.category.fasteners"),
+        tr!("parts.category.keys"),
+        tr!("parts.category.clips"),
+        tr!("parts.category.springs"),
+        tr!("parts.category.couplings"),
+        tr!("parts.category.chains"),
+        tr!("parts.category.belts"),
+        tr!("parts.category.bearings"),
+    ];
+    let old_category = gallery.category;
+    let response = ui_kit::dropdown(ui, "parts_category", &mut gallery.category, &categories);
+    crate::scenario::publish_handle("parts_gallery:category", response.rect.center());
+    if gallery.category != old_category && gallery.category != 0 {
+        let members = || gallery.lib.iter().flatten().filter(|f| category(&f.id) == gallery.category);
+        if !members().any(|f| in_system(f, gallery.system)) {
+            gallery.system = 0;
+        }
+        if let Some(body) = gallery.selected_body()
+            && !members().any(|f| in_system(f, gallery.system) && machine_elements::matches_body(&f.standard, body))
+        {
+            gallery.body_filter = 0;
+        }
+    }
     ui.add_space(t.space_4);
     // The rows above keep their place: the cards scroll in the room the body leaves them.
     let kept = ui.cursor().top() - top;
@@ -266,10 +320,33 @@ fn grid(
         .show(ui, |ui| cards_list(ui, gallery, words, accent, chosen));
 }
 
+fn category(id: &str) -> usize {
+    match id {
+        "key_a" | "key_b" | "dowel_pin" | "dowel_pin_gost" => 2,
+        "circlip_external" | "circlip_internal" => 3,
+        "disc_spring_a" | "disc_spring_b" | "disc_spring_c" | "die_spring" => 4,
+        "clamp_coupling" | "flange_coupling" => 5,
+        "roller_chain_a" | "roller_chain_b" => 6,
+        "belt_spz" | "belt_spa" | "belt_spb" | "belt_spc" => 7,
+        name if name == "bearing" || name.ends_with("_bearing") => 8,
+        _ => 1,
+    }
+}
+
 /// The cards themselves, in a grid as wide as the card, three across where they fit.
 fn cards_list(ui: &mut egui::Ui, gallery: &mut Gallery, words: &GridWords<'_>, accent: solidcraft_theme::TabAccent, chosen: &mut Option<Pick>) {
-    let shown: Vec<&Family> =
-        gallery.lib.iter().flatten().filter(|family| in_system(family, gallery.system) && match_family(family, &gallery.search).is_some()).collect();
+    let body = gallery.selected_body();
+    let shown: Vec<&Family> = gallery
+        .lib
+        .iter()
+        .flatten()
+        .filter(|family| {
+            in_system(family, gallery.system)
+                && (gallery.category == 0 || category(&family.id) == gallery.category)
+                && body.is_none_or(|b| machine_elements::matches_body(&family.standard, b))
+                && match_family(family, &gallery.search).is_some()
+        })
+        .collect();
     if shown.is_empty() {
         ui_kit::text(ui, words.no_match, ui_kit::Text::Note(words.no_match));
         return;
@@ -292,7 +369,7 @@ fn cards_list(ui: &mut egui::Ui, gallery: &mut Gallery, words: &GridWords<'_>, a
             ui.add_space(left);
             for (column, family) in families.iter().enumerate() {
                 let name = dialogs_parts::family_name(family);
-                let standard = pill_standard(&family.standard);
+                let standard = filtered_standard(&family.standard, body);
                 let sizes = size_range(family);
                 let face = ui_kit::PartFace::Part {
                     picture: pictures.get(row * columns + column).copied().flatten(),
@@ -470,6 +547,42 @@ fn install(app: &mut SolveApp, ctx: &egui::Context) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn parts_panel_controls_have_unique_ids_and_pick_a_standard_size() {
+        let mut h = crate::scenario::Harness::new();
+        h.ctx.options_mut(|options| options.warn_on_id_clash = true);
+        h.app.home.open = false;
+        h.app.start("parts.library");
+        for width in [960, 1600] {
+            h.call("ui.resize", json!({"width":width,"height":850}));
+            h.frames(4);
+            assert!(h.app.parts_gallery.open);
+            assert!(crate::scenario::handle_at("parts_gallery:category").is_some());
+            for shape in &h.shapes {
+                if let egui::Shape::Text(text) = &shape.shape {
+                    let label = text.galley.text();
+                    assert!(!(label.contains("use of ") && label.contains(" ID ")), "{width}: {label}");
+                }
+            }
+        }
+        h.app.parts_gallery.category = 2;
+        h.app.parts_gallery.search = "DIN 6885 8x7x40".into();
+        h.frames(3);
+        h.step(&json!({"click":{"handle":"parts_gallery:key_a"}})).unwrap();
+        h.frames(2);
+        assert!(!h.app.parts_gallery.open);
+        h.step(&json!({"key":"Enter"})).unwrap();
+        h.settle();
+        assert!(h.app.session.doc.parts.values().any(|p| p.family == "key_a" && p.size == "8x7x40"), "{:?}", h.app.status);
+    }
+
+    #[test]
+    fn secondary_standard_is_visible_when_selected() {
+        let washer = "ISO 7092 / DIN 433";
+        assert_eq!(filtered_standard(washer, None), "ISO 7092");
+        assert_eq!(filtered_standard(washer, Some("DIN")), "DIN 433");
+    }
 
     fn lib() -> Vec<Family> {
         dialogs_parts::families(&json!({"families": [
